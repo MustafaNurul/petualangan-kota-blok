@@ -11,6 +11,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js" defer></script>
   <script src="firebase-config.js" defer></script>
+  <script src="rtc-config.js" defer></script>
   <script src="multiplayer.js" defer></script>
   <script src="game.js" defer></script>
 </head>
@@ -298,14 +299,51 @@
       </div>
       <div id="kb-online-status" class="kb-online-status" role="status" aria-live="polite">Siapkan koneksi online untuk bermain bersama.</div>
       <div id="kb-online-connected" class="kb-online-connected" hidden>
-        <div class="kb-online-roomline"><span>Ruang aktif</span><strong id="kb-online-room-name">—</strong><button type="button" id="kb-online-copy">Salin tautan</button></div>
+        <div class="kb-online-roomline"><span>Ruang aktif</span><strong id="kb-online-room-name">—</strong><button type="button" id="kb-online-copy">Salin tautan</button><button type="button" id="kb-online-chat-open">💬 Buka Chat</button></div>
         <div class="kb-online-roster-title">Pemain di ruang ini <b id="kb-online-roster-count">0</b></div>
         <div id="kb-online-roster" class="kb-online-roster"><span>Menunggu pemain lain…</span></div>
-        <p class="kb-online-hint">Tutup panel, pilih karakter, lalu tekan <b>Mulai Bermain</b>. Bagikan tautan ruang kepada teman.</p>
+        <p class="kb-online-hint">Ruang ini maksimal <b>2 pemain</b>. Tutup panel, pilih karakter, lalu tekan <b>Mulai Bermain</b>. Bagikan tautan kepada satu teman.</p>
       </div>
-      <div class="kb-online-foot">Multiplayer menyinkronkan posisi dan karakter pemain. Misi, skor, serta bangunan tetap tersimpan masing-masing di perangkat.</div>
+      <div class="kb-online-foot">Posisi, karakter, chat teks, dan chat suara disediakan untuk dua pemain. Mikrofon harus diaktifkan manual oleh masing-masing pemain. Misi, skor, serta bangunan tetap tersimpan masing-masing di perangkat.</div>
     </div>
   </div>
+
+  <!-- CHAT REALTIME ANTAR PEMAIN DALAM RUANG YANG SAMA -->
+  <button id="kb-chat-toggle" class="kb-chat-toggle" type="button" hidden aria-label="Buka chat pemain">
+    <span aria-hidden="true">💬</span><span>Chat</span><b id="kb-chat-unread" hidden>0</b>
+  </button>
+  <section id="kb-chat-panel" class="kb-chat-panel" role="dialog" aria-modal="false" aria-labelledby="kb-chat-title" hidden>
+    <header class="kb-chat-header">
+      <div class="kb-chat-heading">
+        <strong id="kb-chat-title">💬 Chat Kota Blok</strong>
+        <span id="kb-chat-room-label">Belum terhubung</span>
+      </div>
+      <button id="kb-chat-close" type="button" class="kb-chat-close" aria-label="Tutup chat">✕</button>
+    </header>
+    <div id="kb-chat-status" class="kb-chat-status" role="status" aria-live="polite">Hubungkan ke ruang online untuk mulai mengobrol.</div>
+    <div class="kb-voice-box" aria-label="Pengaturan chat suara">
+      <div class="kb-voice-title-row">
+        <strong>🎙️ Chat Suara</strong>
+        <span id="kb-voice-status" role="status" aria-live="polite">Mikrofon mati. Aktifkan saat siap.</span>
+      </div>
+      <div class="kb-voice-actions">
+        <button id="kb-voice-start" type="button" class="kb-voice-start" disabled>🎙️ Aktifkan Suara</button>
+        <button id="kb-voice-mute" type="button" disabled>🔇 Mute Mikrofon</button>
+        <button id="kb-voice-speaker" type="button" disabled>🔊 Speaker Aktif</button>
+        <button id="kb-voice-end" type="button" disabled>⏹ Akhiri Suara</button>
+      </div>
+      <audio id="kb-voice-remote" autoplay playsinline></audio>
+      <p class="kb-voice-note">Kedua pemain harus menekan Aktifkan Suara. Mikrofon tidak menyala otomatis.</p>
+    </div>
+    <div id="kb-chat-messages" class="kb-chat-messages" aria-live="polite" aria-relevant="additions text">
+      <div class="kb-chat-empty">💬 Belum ada pesan. Sapa temanmu!</div>
+    </div>
+    <form id="kb-chat-form" class="kb-chat-form">
+      <input id="kb-chat-input" type="text" maxlength="280" autocomplete="off" placeholder="Tulis pesan..." aria-label="Tulis pesan chat" />
+      <button id="kb-chat-send" type="submit">Kirim ➤</button>
+    </form>
+    <p class="kb-chat-safety">Jangan bagikan alamat rumah, nomor telepon, kata sandi, atau informasi pribadi.</p>
+  </section>
 </div>
 </body>
 </html>

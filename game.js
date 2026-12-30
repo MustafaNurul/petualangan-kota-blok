@@ -1477,8 +1477,8 @@
       const badgeCount = document.getElementById('kb-online-count');
       if (!roster) return;
       const list = Object.entries(records || {}).map(([id, p]) => ({ id, name: String((p && p.name) || 'Pemain').slice(0, 24), characterId: p && p.characterId }));
-      if (count) count.textContent = String(list.length);
-      if (badgeCount) badgeCount.textContent = String(list.length);
+      if (count) count.textContent = String(list.length) + '/2';
+      if (badgeCount) badgeCount.textContent = String(list.length) + '/2';
       if (badge) badge.hidden = !onlineClient;
       roster.replaceChildren();
       if (!list.length) {
@@ -4600,8 +4600,232 @@
       const onlineNameInput = document.getElementById('kb-online-name');
       const onlineStatus = document.getElementById('kb-online-status');
       const onlineConnected = document.getElementById('kb-online-connected');
+      const chatToggle = document.getElementById('kb-chat-toggle');
+      const chatPanel = document.getElementById('kb-chat-panel');
+      const chatMessages = document.getElementById('kb-chat-messages');
+      const chatInput = document.getElementById('kb-chat-input');
+      const chatSendButton = document.getElementById('kb-chat-send');
+      const chatStatus = document.getElementById('kb-chat-status');
+      const chatUnreadBadge = document.getElementById('kb-chat-unread');
+      const voiceStatus = document.getElementById('kb-voice-status');
+      const voiceStartButton = document.getElementById('kb-voice-start');
+      const voiceMuteButton = document.getElementById('kb-voice-mute');
+      const voiceSpeakerButton = document.getElementById('kb-voice-speaker');
+      const voiceEndButton = document.getElementById('kb-voice-end');
+      const remoteAudio = document.getElementById('kb-voice-remote');
+      let voiceMutedUI = false;
+      let voiceSpeakerEnabledUI = true;
+      let chatPanelOpen = false;
+      let chatHasLoadedOnce = false;
+      let chatUnreadCount = 0;
+      const chatKnownMessageIds = new Set();
       const openOnline = () => onlineModal.classList.remove('hidden');
       const closeOnline = () => onlineModal.classList.add('hidden');
+
+      function setChatStatus(message, kind) {
+        chatStatus.textContent = message;
+        chatStatus.classList.toggle('is-error', kind === 'error');
+      }
+
+      function updateChatUnread() {
+        chatUnreadBadge.textContent = chatUnreadCount > 99 ? '99+' : String(chatUnreadCount);
+        chatUnreadBadge.hidden = chatUnreadCount < 1;
+      }
+
+      function closeChatPanel() {
+        chatPanelOpen = false;
+        chatPanel.hidden = true;
+        chatToggle.hidden = !(onlineClient && onlineClient.connected);
+      }
+
+      function openChatPanel() {
+        if (!onlineClient || !onlineClient.connected) {
+          setChatStatus('Hubungkan ke ruang online terlebih dahulu.', 'error');
+          return;
+        }
+        chatPanelOpen = true;
+        chatPanel.hidden = false;
+        chatToggle.hidden = true;
+        chatUnreadCount = 0;
+        updateChatUnread();
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+        window.setTimeout(() => chatInput.focus(), 80);
+      }
+
+      function setChatAvailability(available) {
+        if (available) {
+          chatToggle.hidden = chatPanelOpen;
+          chatSendButton.disabled = false;
+          document.getElementById('kb-chat-room-label').textContent = 'Ruang ' + (onlineClient ? onlineClient.getRoomCode() : 'online');
+          setChatStatus('Terhubung. Pesan terlihat oleh pemain di ruang ini.');
+        } else {
+          chatToggle.hidden = true;
+          chatSendButton.disabled = true;
+          closeChatPanel();
+          document.getElementById('kb-chat-room-label').textContent = 'Belum terhubung';
+          setChatStatus('Hubungkan ke ruang online untuk mulai mengobrol.');
+        }
+      }
+
+      function setVoiceStatus(message, kind) {
+        if (!voiceStatus) return;
+        voiceStatus.textContent = message;
+        voiceStatus.classList.toggle('is-error', kind === 'error');
+      }
+
+      function updateVoiceControls(state) {
+        const connected = !!(onlineClient && onlineClient.connected);
+        const enabled = !!(state && state.enabled);
+        voiceMutedUI = !!(state && state.muted);
+        voiceSpeakerEnabledUI = state ? state.speakerEnabled !== false : voiceSpeakerEnabledUI;
+        voiceStartButton.disabled = !connected || enabled;
+        voiceMuteButton.disabled = !connected || !enabled;
+        voiceSpeakerButton.disabled = !connected || !enabled;
+        voiceEndButton.disabled = !connected || !enabled;
+        voiceStartButton.textContent = enabled ? '🎙️ Mikrofon Aktif' : '🎙️ Aktifkan Suara';
+        voiceMuteButton.textContent = voiceMutedUI ? '🎤 Aktifkan Mikrofon' : '🔇 Mute Mikrofon';
+        voiceSpeakerButton.textContent = voiceSpeakerEnabledUI ? '🔊 Speaker Aktif' : '🔕 Speaker Mati';
+        if (remoteAudio) remoteAudio.muted = !voiceSpeakerEnabledUI;
+        if (state && state.message) setVoiceStatus(state.message, '');
+        if (!connected) setVoiceStatus('Gabung ke ruang online untuk menggunakan chat suara.');
+      }
+
+      function resetVoiceControls(message, kind) {
+        voiceStartButton.disabled = true;
+        voiceMuteButton.disabled = true;
+        voiceSpeakerButton.disabled = true;
+        voiceEndButton.disabled = true;
+        voiceStartButton.textContent = '🎙️ Aktifkan Suara';
+        voiceMutedUI = false;
+        voiceSpeakerEnabledUI = true;
+        if (remoteAudio) {
+          remoteAudio.pause();
+          remoteAudio.srcObject = null;
+          remoteAudio.muted = false;
+        }
+        setVoiceStatus(message || 'Mikrofon mati. Aktifkan saat siap.', kind);
+      }
+
+      async function startVoiceChat() {
+        if (!onlineClient || !onlineClient.connected) {
+          setVoiceStatus('Gabung ke ruang online terlebih dahulu.', 'error');
+          return;
+        }
+        voiceStartButton.disabled = true;
+        setVoiceStatus('Meminta izin mikrofon…');
+        try {
+          await onlineClient.enableVoice();
+          updateVoiceControls({ enabled: true, muted: false, speakerEnabled: voiceSpeakerEnabledUI, message: 'Mikrofon aktif. Teman juga harus mengaktifkan suara.' });
+          if (remoteAudio) remoteAudio.play().catch(() => {});
+        } catch (error) {
+          setVoiceStatus(error && error.message ? error.message : 'Mikrofon tidak dapat diaktifkan.', 'error');
+        } finally {
+          voiceStartButton.disabled = !(onlineClient && onlineClient.connected) || !!(onlineClient && onlineClient.voiceEnabled);
+        }
+      }
+
+      async function endVoiceChat() {
+        if (!onlineClient) return;
+        voiceEndButton.disabled = true;
+        try { await onlineClient.disableVoice(); }
+        catch (error) { setVoiceStatus(error && error.message ? error.message : 'Gagal mengakhiri chat suara.', 'error'); }
+      }
+
+      function renderChatMessages(messages) {
+        const rows = Array.isArray(messages) ? messages : [];
+        if (!chatHasLoadedOnce) {
+          rows.forEach(message => { if (message && message.id) chatKnownMessageIds.add(message.id); });
+          chatHasLoadedOnce = true;
+        } else {
+          let incoming = 0;
+          rows.forEach(message => {
+            if (!message || !message.id || chatKnownMessageIds.has(message.id)) return;
+            chatKnownMessageIds.add(message.id);
+            if (onlineClient && message.senderId !== onlineClient.playerId) incoming++;
+          });
+          if (!chatPanelOpen && incoming) {
+            chatUnreadCount += incoming;
+            updateChatUnread();
+          }
+        }
+
+        const fragment = document.createDocumentFragment();
+        if (!rows.length) {
+          const empty = document.createElement('div');
+          empty.className = 'kb-chat-empty';
+          empty.textContent = '💬 Belum ada pesan. Sapa temanmu!';
+          fragment.appendChild(empty);
+        } else {
+          rows.slice(-50).forEach(message => {
+            const own = !!(onlineClient && message.senderId === onlineClient.playerId);
+            const item = document.createElement('div');
+            item.className = 'kb-chat-message' + (own ? ' is-own' : '');
+            const meta = document.createElement('div');
+            meta.className = 'kb-chat-meta';
+            meta.textContent = (message.senderName || 'Pemain') + (own ? ' · Kamu' : '');
+            const bubble = document.createElement('div');
+            bubble.className = 'kb-chat-bubble';
+            bubble.textContent = String(message.text || '').slice(0, 280);
+            const time = document.createElement('div');
+            time.className = 'kb-chat-time';
+            const date = new Date(Number(message.createdAt) || Date.now());
+            time.textContent = date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+            item.append(meta, bubble, time);
+            fragment.appendChild(item);
+          });
+        }
+        chatMessages.replaceChildren(fragment);
+        if (chatPanelOpen) chatMessages.scrollTop = chatMessages.scrollHeight;
+      }
+
+      async function submitChatMessage(event) {
+        event.preventDefault();
+        const message = chatInput.value.trim();
+        if (!message) return;
+        if (!onlineClient || !onlineClient.connected) {
+          setChatStatus('Koneksi ruang terputus. Masuk kembali ke ruang online.', 'error');
+          return;
+        }
+        chatSendButton.disabled = true;
+        setChatStatus('Mengirim pesan...');
+        try {
+          await onlineClient.sendChatMessage(message);
+          chatInput.value = '';
+          setChatStatus('Pesan berhasil dikirim.');
+          chatInput.focus();
+        } catch (error) {
+          setChatStatus(error && error.message ? error.message : 'Pesan tidak dapat dikirim.', 'error');
+        } finally {
+          chatSendButton.disabled = !(onlineClient && onlineClient.connected);
+        }
+      }
+
+      chatToggle.addEventListener('click', openChatPanel);
+      document.getElementById('kb-chat-close').addEventListener('click', closeChatPanel);
+      document.getElementById('kb-online-chat-open').addEventListener('click', () => {
+        closeOnline();
+        openChatPanel();
+      });
+      document.getElementById('kb-chat-form').addEventListener('submit', submitChatMessage);
+      voiceStartButton.addEventListener('click', startVoiceChat);
+      voiceMuteButton.addEventListener('click', () => {
+        if (!onlineClient || !onlineClient.voiceEnabled) return;
+        const muted = onlineClient.toggleVoiceMuted();
+        voiceMutedUI = muted;
+        voiceMuteButton.textContent = muted ? '🎤 Aktifkan Mikrofon' : '🔇 Mute Mikrofon';
+        setVoiceStatus(muted ? 'Mikrofon dibisukan. Anda masih dapat mendengar teman.' : 'Mikrofon aktif.');
+      });
+      voiceSpeakerButton.addEventListener('click', () => {
+        if (!onlineClient || !onlineClient.voiceEnabled) return;
+        voiceSpeakerEnabledUI = onlineClient.toggleVoiceSpeaker();
+        if (remoteAudio) {
+          remoteAudio.muted = !voiceSpeakerEnabledUI;
+          if (voiceSpeakerEnabledUI && remoteAudio.srcObject) remoteAudio.play().catch(() => setVoiceStatus('Browser belum memutar audio. Periksa izin suara pada perangkat.'));
+        }
+        voiceSpeakerButton.textContent = voiceSpeakerEnabledUI ? '🔊 Speaker Aktif' : '🔕 Speaker Mati';
+        setVoiceStatus(voiceSpeakerEnabledUI ? 'Suara teman diaktifkan.' : 'Suara teman dibisukan.');
+      });
+      voiceEndButton.addEventListener('click', endVoiceChat);
       document.getElementById('kb-online-open').addEventListener('click', openOnline);
       document.getElementById('kb-online-close').addEventListener('click', closeOnline);
       onlineModal.addEventListener('pointerdown', e => { if (e.target === onlineModal) closeOnline(); });
@@ -4616,8 +4840,11 @@
 
       function makeRoomCode() {
         const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const bytes = new Uint8Array(6);
+        if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
+        else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
         let code = 'BLOK-';
-        for (let i = 0; i < 4; i++) code += alphabet[Math.floor(Math.random() * alphabet.length)];
+        for (let i = 0; i < 6; i++) code += alphabet[bytes[i] % alphabet.length];
         return code;
       }
 
@@ -4630,12 +4857,19 @@
         const rawName = (onlineNameInput.value || '').trim().slice(0, 24);
         const chosenName = rawName || getPlayerChar().name;
         if (onlineClient) {
-          try { onlineClient.disconnect(); } catch (_) {}
+          try { await onlineClient.disconnect(); } catch (_) {}
           onlineClient = null;
         }
+        resetVoiceControls('Mikrofon mati. Aktifkan saat siap.');
         remotePlayers.forEach((_, id) => removeRemotePlayer(id));
         setOnlineStatus('Menghubungkan ke ruang ' + cleanRoom + '…', '');
         onlineConnected.hidden = true;
+        chatPanelOpen = false;
+        chatHasLoadedOnce = false;
+        chatUnreadCount = 0;
+        chatKnownMessageIds.clear();
+        closeChatPanel();
+        setChatAvailability(false);
         const client = new window.KotaBlokMultiplayer({
           room: cleanRoom,
           playerName: chosenName,
@@ -4643,13 +4877,34 @@
         });
         onlineClient = client;
         client.on('players', detail => refreshRemotePlayers(detail.players));
-        client.on('connected', detail => { if (detail && detail.reconnected) { onlineConnected.hidden = false; setOnlineStatus('Koneksi pulih. Kamu kembali ke ruang ' + cleanRoom + '.', 'success'); } });
+        client.on('chat:messages', detail => renderChatMessages(detail.messages));
+        client.on('voice:state', detail => updateVoiceControls(detail));
+        client.on('voice:remote-stream', detail => {
+          if (!remoteAudio) return;
+          if (detail && detail.stream) {
+            remoteAudio.srcObject = detail.stream;
+            remoteAudio.muted = !voiceSpeakerEnabledUI;
+            remoteAudio.play().catch(() => setVoiceStatus('Suara masuk tersedia. Ketuk Speaker Aktif bila belum terdengar.'));
+          } else {
+            remoteAudio.pause();
+            remoteAudio.srcObject = null;
+          }
+        });
+        client.on('voice:speaker', detail => {
+          voiceSpeakerEnabledUI = !!(detail && detail.enabled);
+          if (remoteAudio) remoteAudio.muted = !voiceSpeakerEnabledUI;
+        });
+        client.on('voice:error', detail => setVoiceStatus(detail.message || 'Koneksi suara bermasalah.', 'error'));
+        client.on('chat:error', detail => { const message = detail.message || 'Chat tidak dapat dimuat. Periksa Rules Firebase.'; setChatStatus(message, 'error'); setOnlineStatus(message, 'error'); });
+        client.on('connected', detail => { if (detail && detail.reconnected) { onlineConnected.hidden = false; setChatAvailability(true); setOnlineStatus('Koneksi pulih. Kamu kembali ke ruang ' + cleanRoom + '.', 'success'); updateVoiceControls({ enabled: !!client.voiceEnabled, muted: !!client.voiceMuted, speakerEnabled: client.voiceSpeakerEnabled, message: 'Koneksi pulih. Periksa status chat suara.' }); } });
         client.on('error', detail => setOnlineStatus(detail.message || 'Koneksi multiplayer bermasalah.', 'error'));
-        client.on('connection:lost', () => setOnlineStatus('Koneksi internet terputus. Mencoba menyambung kembali…', 'error'));
+        client.on('connection:lost', () => { setOnlineStatus('Koneksi internet terputus. Mencoba menyambung kembali…', 'error'); setChatStatus('Koneksi terputus. Chat akan aktif kembali setelah tersambung.', 'error'); chatSendButton.disabled = true; resetVoiceControls('Koneksi terputus. Suara akan perlu disambungkan ulang.', 'error'); });
         client.on('disconnected', () => {
           if (onlineClient === client) {
             onlineClient = null;
             document.getElementById('kb-online-badge').hidden = true;
+            setChatAvailability(false);
+            resetVoiceControls('Koneksi ruang terputus.');
             setOnlineStatus('Koneksi ruang terputus.', 'error');
           }
         });
@@ -4658,11 +4913,14 @@
           onlineRoomInput.value = cleanRoom;
           document.getElementById('kb-online-room-name').textContent = cleanRoom;
           onlineConnected.hidden = false;
-          setOnlineStatus('Terhubung! Bagikan kode ruang kepada teman.', 'success');
+          setChatAvailability(true);
+          setOnlineStatus('Terhubung! Ruang ini maksimal 2 pemain. Bagikan kode ruang kepada satu teman.', 'success');
+          updateVoiceControls({ enabled: false, muted: false, speakerEnabled: true, message: 'Mikrofon mati. Kedua pemain dapat mengaktifkannya sendiri.' });
           if (gameState.started) publishOnlineState(true);
         } catch (error) {
           console.error('[Kota Blok] Multiplayer connection failed:', error);
           onlineClient = null;
+          setChatAvailability(false);
           setOnlineStatus(error && error.message ? error.message : 'Tidak dapat terhubung. Periksa konfigurasi Firebase dan aturan database.', 'error');
         }
       }
