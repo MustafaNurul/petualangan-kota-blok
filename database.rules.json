@@ -1,0 +1,15 @@
+{
+  "rules": {
+    "rooms": {
+      "$roomId": {
+        "players": {
+          ".read": "auth != null",
+          "$playerId": {
+            ".write": "auth != null && auth.uid === $playerId && (!data.exists() || root.child('rooms').child($roomId).child('players').numChildren() < 16)",
+            ".validate": "newData.hasChildren(['name', 'characterId', 'x', 'y', 'z', 'rotationY', 'updatedAt']) && newData.child('name').isString() && newData.child('name').val().length <= 24 && (newData.child('characterId').val() === 'alvarezy' || newData.child('characterId').val() === 'ameera') && newData.child('x').isNumber() && newData.child('x').val() >= -100 && newData.child('x').val() <= 100 && newData.child('y').isNumber() && newData.child('y').val() >= -100 && newData.child('y').val() <= 100 && newData.child('z').isNumber() && newData.child('z').val() >= -100 && newData.child('z').val() <= 100 && newData.child('rotationY').isNumber() && newData.child('updatedAt').isNumber()"
+          }
+        }
+      }
+    }
+  }
+}
