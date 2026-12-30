@@ -506,6 +506,8 @@
         ]
       }
     ];
+    // Data pos dibuat tersedia untuk modul admin. Lokasi dan detail 3D tetap dikendalikan kode game.
+    window.KOTA_BLOK_QUEST_STATIONS = QUEST_STATIONS;
 
     // =========================================================================
     // 3. GENERATOR TEKSTUR CANVAS2D (WAJAH STIKER, BAJU, RUMPUT, BATU, ATAP)
@@ -5101,10 +5103,15 @@
       renderer.render(scene, camera);
     }
 
-    function startApp() {
+    async function startApp() {
       if (typeof THREE === 'undefined') {
         setTimeout(startApp, 80);
         return;
+      }
+      // Muat perubahan nama pos dan soal dari Firebase sebelum membangun papan nama 3D/peta.
+      if (window.KotaBlokAdmin && typeof window.KotaBlokAdmin.loadPublicContent === 'function') {
+        try { await window.KotaBlokAdmin.loadPublicContent(QUEST_STATIONS); }
+        catch (error) { console.warn('[Kota Blok] Memakai konten soal bawaan:', error); }
       }
       detectEmbedMode();
       try {initScene();} catch (error) {

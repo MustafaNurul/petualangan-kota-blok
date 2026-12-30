@@ -170,3 +170,17 @@ Mikrofon tidak pernah aktif otomatis hanya karena pemain masuk ke ruang. Kedua p
 - **`Permission denied`**: pastikan seluruh Rules terbaru dari `database.rules.json` sudah ditempel dan di-Publish.
 - **Chat teks tidak berjalan**: cek `databaseURL`, Anonymous Authentication, dan Rules `messages`.
 - **Pemain lain tidak muncul**: pastikan kedua perangkat memakai kode ruang yang sama dan kedua slot belum terisi oleh pemain lain.
+
+## 9. Login Admin untuk mengelola materi
+
+Versi ini juga memiliki panel Admin untuk mengubah nama keenam pos, nama NPC, pengantar, teks bacaan, 30 pertanyaan, empat opsi jawaban, kunci jawaban, dan pembahasan. Posisi bangunan dan model NPC 3D tetap mengikuti konfigurasi bawaan game.
+
+1. Aktifkan **Email/Password** di Firebase Authentication; jangan matikan Anonymous karena pemain tetap memakainya.
+2. Buat akun admin melalui Authentication → Users → Add user. Tidak ada pendaftaran admin dari halaman game.
+3. Salin UID akun admin, lalu tambahkan data `/admins/{UID}` bernilai boolean `true` pada Realtime Database melalui Firebase Console.
+4. Publish ulang `database.rules.json` yang sudah memuat bagian `admins` dan `gameContent`.
+5. Upload `admin.js`, `index.html`, `style.css`, `game.js`, `database.rules.json`, dan dokumen panduan admin ke GitHub. Jangan menimpa `firebase-config.js`.
+6. Buka game → tombol **Admin** → login dengan email dan password admin.
+7. Pilih pos dan nomor soal, edit isinya, lalu klik **Simpan Semua Perubahan**. Muat ulang game agar seluruh papan nama dan soal versi terbaru tampil.
+
+Panduan terperinci tersedia pada `PANDUAN-ADMIN.md`. Hak tulis admin diperiksa oleh Firebase Realtime Database Rules, bukan hanya oleh tampilan browser.

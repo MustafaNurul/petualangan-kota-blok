@@ -12,6 +12,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js" defer></script>
   <script src="firebase-config.js" defer></script>
   <script src="rtc-config.js" defer></script>
+  <script src="admin.js" defer></script>
   <script src="multiplayer.js" defer></script>
   <script src="game.js" defer></script>
 </head>
@@ -37,6 +38,7 @@
         <button type="button" id="btn-time" title="Ganti waktu [T]" aria-label="Ganti waktu"><i id="time-icon">☀️</i><span id="time-label">Siang</span></button>
         <button type="button" id="btn-sound" title="Suara" aria-label="Suara" class="kb-audio"><svg class="kb-icon kb-i-sound" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path fill="currentColor" stroke-width="1.7" d="M3 9h3l5-4v14l-5-4H3z"/><path d="M15 9a5.1 5.1 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/></svg><svg class="kb-icon kb-i-silent" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path fill="currentColor" stroke-width="1.7" d="M3 9h3l5-4v14l-5-4H3z"/><path d="M15 9l6 6m0-6-6 6"/></svg></button>
         <button type="button" id="btn-help" title="Cara bermain [H]" aria-label="Cara bermain"><svg class="kb-icon kb-i-help" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.4"/><path d="M9.3 9a2.75 2.75 0 0 1 5.4.7c0 2.3-2.7 2.4-2.7 4.1M12 17v.1"/></svg></button>
+        <button type="button" id="kb-admin-open" title="Login Admin" aria-label="Login Admin" class="kb-admin-trigger">🛠️<span>Admin</span></button>
         <button type="button" id="btn-fullscreen" title="Layar penuh" aria-label="Layar penuh" class="kb-fs"><svg class="kb-icon kb-i-full" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5M3 15v5a1 1 0 0 0 1 1h5m6 0h5a1 1 0 0 0 1-1v-5"/></svg><svg class="kb-icon kb-i-exit" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/></svg></button>
       </div>
       <button id="minimap-wrap" type="button" title="Peta kota"><canvas id="minimap-canvas" width="180" height="180"></canvas></button>
@@ -343,6 +345,72 @@
       <button id="kb-chat-send" type="submit">Kirim ➤</button>
     </form>
     <p class="kb-chat-safety">Jangan bagikan alamat rumah, nomor telepon, kata sandi, atau informasi pribadi.</p>
+  </section>
+  <!-- PANEL LOGIN ADMIN & EDITOR MATERI -->
+  <section id="kb-admin-modal" class="kb-admin-modal" role="dialog" aria-modal="true" aria-labelledby="kb-admin-title" hidden>
+    <div class="kb-admin-card">
+      <header class="kb-admin-header">
+        <div>
+          <div class="kb-admin-eyebrow">PENGELOLAAN MATERI</div>
+          <h2 id="kb-admin-title">🛠️ Admin Kota Blok</h2>
+          <p>Kelola nama keenam pos, 30 soal, pilihan jawaban, dan pembahasan.</p>
+        </div>
+        <button id="kb-admin-close" type="button" class="kb-admin-close" aria-label="Tutup">✕</button>
+      </header>
+      <div id="kb-admin-login-view">
+        <div class="kb-admin-info">Masuk menggunakan akun admin yang dibuat di Firebase Authentication. Pemain biasa tidak dapat mengubah materi.</div>
+        <form id="kb-admin-login-form" class="kb-admin-login-form">
+          <label for="kb-admin-email">Email admin</label>
+          <input id="kb-admin-email" type="email" autocomplete="username" required placeholder="admin@sekolah.id" />
+          <label for="kb-admin-password">Password</label>
+          <input id="kb-admin-password" type="password" autocomplete="current-password" required placeholder="Password admin" />
+          <button id="kb-admin-login-button" type="submit">Masuk sebagai Admin</button>
+        </form>
+      </div>
+      <div id="kb-admin-editor-view" hidden>
+        <div class="kb-admin-toolbar">
+          <span>Login: <b id="kb-admin-user-label">Admin</b></span>
+          <button id="kb-admin-logout" type="button">Keluar</button>
+        </div>
+        <label class="kb-admin-field-label" for="kb-admin-station">Pilih pos yang akan diedit</label>
+        <select id="kb-admin-station" class="kb-admin-control"></select>
+        <div class="kb-admin-section-title">Nama dan informasi pos</div>
+        <div class="kb-admin-grid">
+          <div><label class="kb-admin-field-label" for="kb-admin-station-title">Nama pos (judul)</label><input id="kb-admin-station-title" class="kb-admin-control" maxlength="80" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-npc-name">Nama warga / NPC</label><input id="kb-admin-npc-name" class="kb-admin-control" maxlength="50" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-npc-icon">Ikon NPC (emoji)</label><input id="kb-admin-npc-icon" class="kb-admin-control" maxlength="8" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-category">Kategori</label><input id="kb-admin-category" class="kb-admin-control" maxlength="40" placeholder="LITERASI / NUMERASI" /></div>
+        </div>
+        <label class="kb-admin-field-label" for="kb-admin-intro">Kalimat pengantar pos</label>
+        <textarea id="kb-admin-intro" class="kb-admin-control" rows="2" maxlength="240"></textarea>
+        <div class="kb-admin-section-title">Soal dan pembahasan</div>
+        <label class="kb-admin-field-label" for="kb-admin-question-index">Pilih nomor soal</label>
+        <select id="kb-admin-question-index" class="kb-admin-control"></select>
+        <div id="kb-admin-question-counter" class="kb-admin-counter">Soal 1 dari 5</div>
+        <label class="kb-admin-field-label" for="kb-admin-passage">Teks bacaan (opsional)</label>
+        <textarea id="kb-admin-passage" class="kb-admin-control" rows="3" maxlength="2000" placeholder="Kosongkan jika tidak membutuhkan teks bacaan."></textarea>
+        <label class="kb-admin-field-label" for="kb-admin-question">Pertanyaan</label>
+        <textarea id="kb-admin-question" class="kb-admin-control" rows="3" maxlength="2000" required></textarea>
+        <div class="kb-admin-options-grid">
+          <div><label class="kb-admin-field-label" for="kb-admin-option-A">Pilihan A</label><input id="kb-admin-option-A" class="kb-admin-control" maxlength="300" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-option-B">Pilihan B</label><input id="kb-admin-option-B" class="kb-admin-control" maxlength="300" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-option-C">Pilihan C</label><input id="kb-admin-option-C" class="kb-admin-control" maxlength="300" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-option-D">Pilihan D</label><input id="kb-admin-option-D" class="kb-admin-control" maxlength="300" /></div>
+        </div>
+        <label class="kb-admin-field-label" for="kb-admin-answer">Jawaban yang benar</label>
+        <select id="kb-admin-answer" class="kb-admin-control">
+          <option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option>
+        </select>
+        <label class="kb-admin-field-label" for="kb-admin-explain">Pembahasan / penjelasan jawaban</label>
+        <textarea id="kb-admin-explain" class="kb-admin-control" rows="4" maxlength="2000" required></textarea>
+        <div class="kb-admin-actions">
+          <button id="kb-admin-save" type="button">💾 Simpan Semua Perubahan</button>
+          <button id="kb-admin-reload" type="button">Muat Ulang Game</button>
+        </div>
+        <p class="kb-admin-help">Pilih pos dan nomor soal untuk mengedit bagian lain. Setiap pos tetap memiliki 5 soal dan setiap soal memiliki 4 pilihan jawaban.</p>
+      </div>
+      <div id="kb-admin-status" class="kb-admin-status" role="status" aria-live="polite">Masuk sebagai admin untuk mulai mengedit materi.</div>
+    </div>
   </section>
 </div>
 </body>

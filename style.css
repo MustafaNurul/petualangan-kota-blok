@@ -916,3 +916,43 @@ THE SOFTWARE.
   #kb-app-root .kb-chat-panel{height:min(540px,calc(100% - 78px));min-height:350px}
   #kb-app-root .kb-voice-actions button{font-size:10px;padding:6px 5px}
 }
+
+/* ================================================================
+   PANEL ADMIN — edit nama pos, 30 soal, jawaban, dan pembahasan
+   ================================================================ */
+#kb-app-root #kb-admin-open{background:linear-gradient(180deg,#f5b942,#d97706);color:#422006;border-color:#fff;}
+#kb-app-root #kb-admin-open span{font-size:.82em}
+.kb-admin-modal[hidden],#kb-admin-login-view[hidden],#kb-admin-editor-view[hidden]{display:none!important}
+.kb-admin-modal{position:absolute;inset:0;z-index:180;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(7,20,43,.78);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);font-family:Fredoka,Arial,sans-serif;color:#18365c}
+.kb-admin-card{width:min(760px,100%);max-height:94%;overflow:auto;background:#fff;border:4px solid #f6c453;border-radius:24px;padding:18px;box-shadow:0 14px 0 #9a641b,0 28px 70px #061a3b80}
+.kb-admin-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:14px}
+.kb-admin-eyebrow{font-size:10px;letter-spacing:1.6px;font-weight:900;color:#b7791f}
+.kb-admin-header h2{font-size:clamp(21px,4vw,30px);line-height:1.15;font-weight:900;margin:3px 0;color:#17365d}
+.kb-admin-header p{font-size:13px;color:#5b6b82;margin:4px 0 0}
+.kb-admin-close{width:38px;height:38px;flex:none;border:0;border-radius:50%;background:#eef2f7;color:#334155;font-weight:900;font-size:18px}
+.kb-admin-info{padding:12px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;font-size:13px;line-height:1.5;margin-bottom:13px}
+.kb-admin-login-form{display:grid;gap:8px}
+.kb-admin-login-form label,.kb-admin-field-label{display:block;font-size:12px;font-weight:800;color:#334e70;margin:9px 0 4px}
+.kb-admin-login-form input,.kb-admin-control{display:block;width:100%;min-width:0;box-sizing:border-box;border:2px solid #dbe5f0;border-radius:11px;background:#f8fbff;color:#17365d;padding:10px 11px;font:600 14px Fredoka,Arial,sans-serif;outline:none}
+.kb-admin-login-form input:focus,.kb-admin-control:focus{border-color:#38a5e8;box-shadow:0 0 0 3px #38a5e822}
+.kb-admin-login-form button,.kb-admin-actions button{border:0;border-radius:12px;padding:12px 15px;font:800 14px Fredoka,Arial,sans-serif;cursor:pointer;background:linear-gradient(#25b77d,#07865d);color:white;box-shadow:0 3px 0 #08734f;margin-top:9px}
+.kb-admin-login-form button:disabled,.kb-admin-actions button:disabled{opacity:.6;cursor:wait}
+.kb-admin-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#eff6ff;padding:10px 12px;border-radius:12px;font-size:12px;margin-bottom:12px}
+.kb-admin-toolbar button{border:0;border-radius:9px;padding:7px 11px;background:#fee2e2;color:#991b1b;font-weight:800}
+.kb-admin-section-title{font-size:15px;font-weight:900;color:#174a7c;border-bottom:2px solid #e2edf7;padding:12px 0 6px;margin-top:5px}
+.kb-admin-grid,.kb-admin-options-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
+.kb-admin-counter{font-size:11px;color:#64748b;font-weight:800;margin:4px 0}
+.kb-admin-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:13px}
+.kb-admin-actions button{flex:1;min-width:170px}
+.kb-admin-actions button+button{background:linear-gradient(#60a5fa,#2563eb);box-shadow:0 3px 0 #1e40af}
+.kb-admin-help{font-size:11px;line-height:1.5;color:#64748b;margin:12px 0 2px}
+.kb-admin-status{margin-top:13px;padding:10px 12px;border-radius:11px;background:#eff6ff;color:#1d4ed8;font-size:12px;font-weight:700;line-height:1.5;overflow-wrap:anywhere}
+.kb-admin-status.is-error{background:#fff1f2;color:#be123c}
+.kb-admin-status.is-success{background:#ecfdf5;color:#047857}
+@media(max-width:520px){
+  .kb-admin-card{padding:13px;border-radius:18px;max-height:96%}
+  .kb-admin-grid,.kb-admin-options-grid{grid-template-columns:1fr}
+  .kb-admin-header p{font-size:11px}
+  #kb-app-root #kb-admin-open span{display:none}
+  #kb-app-root #kb-admin-open{width:2.52em;padding:0}
+}
