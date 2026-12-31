@@ -712,6 +712,63 @@
       this._emitVoiceState();
     }
 
+
+    /*
+     * Room feature sync (Stage 1).
+     * Each player owns one node under /rooms/{room}/features/{feature}/{uid}.
+     * This avoids last-writer-wins conflicts for shared building snapshots.
+     */
+    publishFeature(feature, data) {
+      if (!this.connected || !this.serverConnected || !this.roomRef || !this.playerId) return Promise.resolve(false);
+      const safeFeature = String(feature || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+      if (!safeFeature) return Promise.resolve(false);
+      const ref = this.roomRef.child('features').child(safeFeature).child(this.playerId);
+      const payload = { updatedAt: Date.now(), data: data == null ? null : data };
+      return ref.set(payload).then(() => true).catch((error) => {
+        this.emit('error', { message: 'Gagal menyinkronkan ' + safeFeature + ': ' + (error.message || 'koneksi bermasalah') });
+        return false;
+      });
+    }
+
+    watchFeature(feature, callback) {
+      if (!this.roomRef || typeof callback !== 'function') return () => {};
+      const safeFeature = String(feature || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+      if (!safeFeature) return () => {};
+      const ref = this.roomRef.child('features').child(safeFeature);
+      const handler = (snapshot) => {
+        const records = snapshot.val() || {};
+        callback(records, this.playerId);
+      };
+      ref.on('value', handler);
+      return () => ref.off('value', handler);
+    }
+
+    // Persistent private profile: each authenticated player can only read/write their own UID.
+    // Room visitors receive only the separate public summary through publishFeature('s3-public').
+    loadPlayerProfile() {
+      if (!this.database || !this.playerId || !this.connected || !this.serverConnected) return Promise.resolve(null);
+      return this.database.ref('playerProfiles').child(this.playerId).once('value')
+        .then((snapshot) => snapshot.val() || null)
+        .catch((error) => {
+          this.emit('error', { message: 'Profil pemain belum dapat dimuat: ' + (error.message || 'koneksi bermasalah') });
+          return null;
+        });
+    }
+
+    savePlayerProfile(profile) {
+      if (!this.database || !this.playerId || !this.connected || !this.serverConnected) return Promise.resolve(false);
+      if (!profile || typeof profile !== 'object') return Promise.resolve(false);
+      let encoded;
+      try { encoded = JSON.stringify(profile); } catch (_) { return Promise.resolve(false); }
+      if (encoded.length > 24000) return Promise.resolve(false);
+      return this.database.ref('playerProfiles').child(this.playerId).set({ updatedAt: Date.now(), data: profile })
+        .then(() => true)
+        .catch((error) => {
+          this.emit('error', { message: 'Profil belum tersimpan di cloud: ' + (error.message || 'koneksi bermasalah') });
+          return false;
+        });
+    }
+
     publishState(state) {
       if (!state || typeof state !== 'object') return false;
       const now = Date.now();

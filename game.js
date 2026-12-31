@@ -1357,6 +1357,8 @@
       placed: [] // { id, x, y, z, w, h, d, rotY, color, walkable, mesh, scaleAnim, spinStar }
     };
 
+    const remoteBuildOwners = new Map();
+
     const gameState = {
       started: false,
       characterId: 'alvarezy',
@@ -2360,6 +2362,15 @@
       syncRainSound();
     }
 
+    // Stage 3 automatic shared weather uses this safe bridge instead of reaching
+    // into Three.js scene internals from another script.
+    window.KotaBlokSetTimeOfDay = function (mode) {
+      const numeric = Number(mode);
+      if (!Number.isInteger(numeric) || numeric < 0 || numeric > 3) return false;
+      applyTimeOfDay(numeric);
+      return true;
+    };
+
     const heroCache={};
     function rebuildPlayerAvatar() {
       const prevPos = player ? player.group.position.clone() : new THREE.Vector3(0, 0, 6.2);
@@ -3228,6 +3239,7 @@
 
       for (let i = buildState.placed.length - 1; i >= 0; i--) {
         const b = buildState.placed[i];
+        if (b._remoteOwner) continue;
         const dTarget = Math.hypot(b.x - tx, b.z - tz);
         if (dTarget < GRID * 0.9 && dTarget < bestDist) {
           bestDist = dTarget;
@@ -3238,6 +3250,7 @@
         // Fallback: hapus objek terdekat dalam jarak 5.5 m dari pemain
         for (let i = buildState.placed.length - 1; i >= 0; i--) {
           const b = buildState.placed[i];
+          if (b._remoteOwner) continue;
           const dp = Math.hypot(b.x - player.group.position.x, b.z - player.group.position.z);
           if (dp < 5.5 && dp < bestDist) {
             bestDist = dp;
@@ -3260,11 +3273,12 @@
     }
 
     function clearAllPlacedObjects() {
-      buildState.placed.forEach(b => {
+      buildState.placed = buildState.placed.filter(b => {
+        if (b._remoteOwner) return true;
         scene.remove(b.mesh);
         spawnParticles3D(new THREE.Vector3(b.x, b.y + 0.7, b.z), [b.color, '#ffffff'], 4, 3.8, 4.0, 0.7);
+        return false;
       });
-      buildState.placed = [];
       SFX.breakBlock();
       updateBuildCountUI();
       savePlacedObjects();
@@ -3272,11 +3286,16 @@
     }
 
     function savePlacedObjects() {
-      renderer.shadowMap.needsUpdate=true;
-      try {
-        const serialized = buildState.placed.map(b => ({ t: b.id, x: b.x, y: b.y, z: b.z, r: b.rotY, c: b.color }));
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(serialized));
-      } catch (e) {}
+      renderer.shadowMap.needsUpdate = true;
+      const serialized = buildState.placed
+        .filter(b => !b._remoteOwner)
+        .slice(0, MAX_PLACED)
+        .map(b => ({ t: b.id, x: b.x, y: b.y, z: b.z, r: b.rotY, c: b.color }));
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(serialized)); } catch (e) {}
+      // Snapshot per pemain: bangunan teman tetap tersimpan pada node miliknya.
+      if (onlineClient && onlineClient.connected && typeof onlineClient.publishFeature === 'function') {
+        onlineClient.publishFeature('buildings', serialized);
+      }
     }
 
     function loadPlacedObjects() {
@@ -4476,6 +4495,7 @@
           updateGhostMesh();
         }
         if (e.code === 'KeyT' && gameState.started && !isAnyModalOpen()) {
+          if (window.KotaBlokAutoWeather) { showToast('Cuaca Kota Blok berubah otomatis setiap waktu.'); return; }
           applyTimeOfDay(timeOfDay + 1);
           SFX.cycleTime();
         }
@@ -4904,6 +4924,8 @@
         client.on('disconnected', () => {
           if (onlineClient === client) {
             onlineClient = null;
+            window.dispatchEvent(new Event('kb:stage2-room-disconnected'));
+            window.KotaBlokStage2Bridge = null;
             document.getElementById('kb-online-badge').hidden = true;
             setChatAvailability(false);
             resetVoiceControls('Koneksi ruang terputus.');
@@ -4912,6 +4934,68 @@
         });
         try {
           await client.connect();
+          // Bridge aman untuk modul aktivitas Tahap 2. Data tetap berada pada
+          // node milik UID masing-masing melalui publishFeature/watchFeature.
+          const stage2Bridge = {
+            get playerId() { return client.playerId; },
+            get playerName() { return client.playerName; },
+            get slot() { return client.memberSlot; },
+            get connected() { return !!client.connected; },
+            publishFeature: (feature, data) => client.publishFeature(feature, data),
+            watchFeature: (feature, callback) => client.watchFeature(feature, callback),
+            loadPlayerProfile: () => client.loadPlayerProfile(),
+            savePlayerProfile: (profile) => client.savePlayerProfile(profile)
+          };
+          window.KotaBlokStage2Bridge = stage2Bridge;
+          window.dispatchEvent(new CustomEvent('kb:stage2-room-connected', { detail: { bridge: stage2Bridge } }));
+          // Studio Blok: setiap pemain menerbitkan bangunannya sendiri agar
+          // perubahan dua pemain tidak saling menimpa.
+          if (typeof client.watchFeature === 'function') {
+            client.watchFeature('buildings', records => {
+              const activeOwners = new Set();
+              Object.entries(records || {}).forEach(([ownerId, packet]) => {
+                if (ownerId === client.playerId) return;
+                activeOwners.add(ownerId);
+                const incoming = packet && Array.isArray(packet.data) ? packet.data.slice(0, MAX_PLACED) : [];
+                const previous = remoteBuildOwners.get(ownerId) || [];
+                previous.forEach(entry => {
+                  const idx = buildState.placed.indexOf(entry);
+                  if (idx >= 0) buildState.placed.splice(idx, 1);
+                  if (entry.mesh) scene.remove(entry.mesh);
+                });
+                const next = [];
+                incoming.forEach(item => {
+                  if (!item || typeof item.t !== 'string') return;
+                  const values = [item.x, item.y, item.z, item.r || 0].map(Number);
+                  if (!values.every(Number.isFinite) || values.some(v => Math.abs(v) > 100)) return;
+                  const before = buildState.placed.length;
+                  placeSelectedObject({
+                    t: item.t, x: values[0], y: values[1], z: values[2],
+                    r: values[3], c: typeof item.c === 'string' ? item.c : '#60a5fa'
+                  });
+                  if (buildState.placed.length > before) {
+                    const placed = buildState.placed[buildState.placed.length - 1];
+                    placed._remoteOwner = ownerId;
+                    next.push(placed);
+                  }
+                });
+                remoteBuildOwners.set(ownerId, next);
+              });
+              Array.from(remoteBuildOwners.keys()).forEach(ownerId => {
+                if (activeOwners.has(ownerId)) return;
+                (remoteBuildOwners.get(ownerId) || []).forEach(entry => {
+                  const idx = buildState.placed.indexOf(entry);
+                  if (idx >= 0) buildState.placed.splice(idx, 1);
+                  if (entry.mesh) scene.remove(entry.mesh);
+                });
+                remoteBuildOwners.delete(ownerId);
+              });
+              updateBuildCountUI();
+            });
+            client.publishFeature('buildings', buildState.placed
+              .filter(item => !item._remoteOwner)
+              .map(item => ({ t: item.id, x: item.x, y: item.y, z: item.z, r: item.rotY, c: item.color })));
+          }
           onlineRoomInput.value = cleanRoom;
           document.getElementById('kb-online-room-name').textContent = cleanRoom;
           onlineConnected.hidden = false;
@@ -4987,6 +5071,7 @@
         }
       });
       document.getElementById('btn-time').addEventListener('click', () => {
+        if (window.KotaBlokAutoWeather) { showToast('Cuaca dan waktu mengikuti siklus otomatis Kota Blok.'); return; }
         applyTimeOfDay(timeOfDay + 1);
         SFX.cycleTime();
         const names = ['Siang cerah ☀️', 'Senja keemasan 🌅', 'Malam berbintang 🌙', 'Hujan sore 🌧️'];

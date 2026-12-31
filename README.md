@@ -184,3 +184,26 @@ Versi ini juga memiliki panel Admin untuk mengubah nama keenam pos, nama NPC, pe
 7. Pilih pos dan nomor soal, edit isinya, lalu klik **Simpan Semua Perubahan**. Muat ulang game agar seluruh papan nama dan soal versi terbaru tampil.
 
 Panduan terperinci tersedia pada `PANDUAN-ADMIN.md`. Hak tulis admin diperiksa oleh Firebase Realtime Database Rules, bukan hanya oleh tampilan browser.
+
+## Tahap 2 — Aktivitas Multiplayer
+
+Pembaruan ini menambahkan `stage2.js` untuk Parkour Challenge, Sepak Bola Penalti 1 vs 1, Festival Mini Games, Emote realtime, dan Papan Skor ruang. Lihat `PANDUAN-TAHAP-2.md` untuk pemasangan dan batasan versi. Tahap 2 memakai jalur `rooms/{roomId}/features` yang sudah disediakan Firebase Rules Tahap 1A.
+
+
+## Tahap 3 — Misi, Harta Karun, Rumah, Peliharaan, dan Cuaca
+
+Lihat `PANDUAN-TAHAP-3.md`. Modul baru `stage3.js` membuka menu Dunia melalui tombol 🌍. Progres pemain disimpan per UID pada `/playerProfiles/{uid}`; ringkasan rumah/peliharaan dibagikan dalam ruang melalui fitur `s3-public`. Cuaca otomatis mengikuti jadwal Asia/Jakarta.
+
+
+## Tahap 4 — Ekonomi, Toko, Koleksi, dan Medali
+
+Pembaruan Tahap 4 menambahkan tab **Toko & Koleksi** di panel **Dunia**. Data XP, koin, inventaris, barang terpasang, statistik, dan medali disimpan bersama profil pribadi pemain yang sudah digunakan Tahap 3. Tidak diperlukan node Firebase baru atau perubahan Rules untuk paket ini karena Rules profil sudah membatasi akses berdasarkan UID dan memvalidasi struktur dasar profil.
+
+- Level: 100 XP per level.
+- Koin dan XP tetap pribadi per UID.
+- Toko menyediakan kostum, koleksi kendaraan, dan dekorasi rumah.
+- Pembelian diperiksa terhadap katalog dan saldo sebelum disimpan.
+- Medali diberikan otomatis berdasarkan pencapaian.
+- Hadiah aktivitas multiplayer diberikan sekali per sesi dan maksimal lima hadiah aktivitas per hari.
+
+Catatan: pemilihan kostum/kendaraan tersimpan sebagai koleksi profil; model karakter 3D dan kendaraan yang dapat dikendarai memerlukan integrasi visual/gameplay tersendiri. Hadiah ekonomi berjalan di sisi klien dan belum merupakan sistem anti-cheat server-authoritative.

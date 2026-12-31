@@ -15,6 +15,9 @@
   <script src="admin.js" defer></script>
   <script src="multiplayer.js" defer></script>
   <script src="game.js" defer></script>
+  <script src="stage2.js" defer></script>
+  <script src="stage3.js" defer></script>
+  <script src="stage4.js" defer></script>
 </head>
 <body style="margin:0;padding:0;">
   <div id="kb-app-root" class="kb-standalone kb-prestart">
@@ -33,6 +36,8 @@
     <div class="kb-actions-wrap">
       <div id="hud-top-actions">
         <button type="button" id="kb-race" title="Balap Cincin [G]" aria-label="Balap Cincin"><svg class="kb-icon kb-i-race" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 22V3h16v12H4"/><path stroke="none" fill="currentColor" d="M4 3h5.33v6H4zM9.33 9h5.34v6H9.33zm5.34-6H20v6h-5.33z"/></svg><span>Balap</span></button>
+        <button type="button" id="kb-stage2-open" title="Aktivitas Multiplayer" aria-label="Aktivitas Multiplayer">🎮<span>Aktivitas</span></button>
+        <button type="button" id="kb-stage3-open" title="Misi dan Dunia Kota Blok" aria-label="Misi dan Dunia Kota Blok">🌍<span>Dunia</span></button>
         <button type="button" id="btn-build-toggle" title="Studio Blok [B]" aria-label="Bangun"><svg class="kb-icon kb-i-build" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m12 3 9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7.5 5.5l9 5"/></svg><span>Bangun</span></button>
         <button type="button" id="btn-map" title="Peta kota [M]" aria-label="Peta kota"><svg class="kb-icon kb-i-map" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m2 5 7-2 6 3 7-2v15l-7 2-6-3-7 2zM9 3v15m6-12v15"/></svg><span>Peta</span></button>
         <button type="button" id="btn-time" title="Ganti waktu [T]" aria-label="Ganti waktu"><i id="time-icon">☀️</i><span id="time-label">Siang</span></button>
