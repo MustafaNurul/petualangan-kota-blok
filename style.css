@@ -1099,3 +1099,36 @@ THE SOFTWARE.
 .kb-s4-action-row{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.kb-s4-store-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.kb-s4-item{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:11px 8px;border:1px solid #dbeafe;border-radius:15px;background:#f8fbff;min-width:0}.kb-s4-item-icon{font-size:31px}.kb-s4-item strong{font-size:12px;color:#1e3a8a}.kb-s4-item p{margin:0;min-height:42px}.kb-s4-small-button{width:100%;border:0;border-radius:10px;padding:8px 6px;background:#2563eb;color:white;font-size:11px;font-weight:900}.kb-s4-small-button:disabled{background:#dcfce7;color:#166534;opacity:1}
 .kb-s4-medal-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.kb-s4-medal{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;padding:11px 7px;border:1px solid #e2e8f0;border-radius:14px;background:#f8fafc;opacity:.62}.kb-s4-medal.is-earned{opacity:1;background:#fffbeb;border-color:#fcd34d}.kb-s4-medal-icon{font-size:30px}.kb-s4-medal strong{font-size:11px;color:#334155}.kb-s4-medal small{font-size:10px;color:#64748b;line-height:1.35}.kb-s4-medal em{font-size:10px;color:#64748b;font-style:normal;font-weight:800}.kb-s4-medal.is-earned em{color:#a16207}
 @media(max-width:600px){.kb-s4-store-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.kb-s4-medal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.kb-s4-tab{flex:1 1 30%;padding:8px 6px;font-size:11px}}
+
+/* Shared world weather controls */
+.kb-s3-weather-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:12px 0}
+.kb-s3-weather-choice{border:1px solid #cbd5e1;background:linear-gradient(180deg,#fff,#eff6ff);border-radius:13px;padding:11px 9px;color:#17324f;font-weight:800;cursor:pointer;box-shadow:0 2px 0 #cbd5e1;transition:transform .14s,box-shadow .14s,border-color .14s}
+.kb-s3-weather-choice:hover{transform:translateY(-1px);box-shadow:0 4px 0 #cbd5e1}
+.kb-s3-weather-choice[aria-pressed="true"]{border-color:#0ea5e9;background:linear-gradient(180deg,#e0f2fe,#bae6fd);box-shadow:0 2px 0 #0284c7}
+@media(min-width:560px){.kb-s3-weather-controls{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+#kb-app-root #kb-rival-lap{font-size:.68em;font-weight:800;color:#dbeafe;background:#1e3a8a99;border:1px solid #93c5fd;border-radius:.65em;padding:.22em .45em;max-width:42vw;overflow:hidden;text-overflow:ellipsis}
+
+/* Arcade car race activity */
+.kb-s2-car-road{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;padding:8px;background:linear-gradient(180deg,#243247,#111827);border:3px solid #94a3b8;border-radius:15px;margin:10px 0;overflow:hidden}
+.kb-s2-car-lane{min-height:104px;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:7px 2px;background:repeating-linear-gradient(180deg,transparent 0 17px,#ffffff22 17px 20px);border-left:2px dashed #e2e8f044;color:#e2e8f0}
+.kb-s2-car-lane:first-child{border-left:0}
+.kb-s2-car-lane-name{font-size:9px;letter-spacing:.1em;font-weight:900;color:#cbd5e1}
+.kb-s2-car-player{font-size:35px;filter:drop-shadow(0 4px 3px #0008);animation:kb-car-bob .34s ease-in-out infinite alternate}
+.kb-s2-rival{font-weight:800;color:#0f766e;background:#ccfbf1;border-radius:9px;padding:8px 10px;margin:8px 0}
+@keyframes kb-car-bob{from{transform:translateY(-2px) rotate(-2deg)}to{transform:translateY(2px) rotate(2deg)}}
+
+
+/* Multiplayer race visibility and mobile navigation refinements */
+#kb-app-root .kb-s2-tabs { overflow-x:auto; flex-wrap:nowrap; padding:2px 2px 7px; scrollbar-width:thin; }
+#kb-app-root .kb-s2-tabs button { flex:0 0 auto; white-space:nowrap; }
+#kb-app-root .kb-s2-car-rival { font-size:12px; color:#fde68a; text-shadow:0 2px 4px #000; font-weight:1000; }
+#kb-app-root .kb-s2-car-player { display:block; color:#fff; text-shadow:0 2px 5px #000; }
+#kb-app-root .kb-s2-rival { width:min(520px,100%); box-sizing:border-box; }
+@media(max-width:640px){
+  #kb-app-root .kb-s2-tabs { gap:5px; }
+  #kb-app-root .kb-s2-tabs button { flex:0 0 auto; padding:8px 9px; font-size:11px; }
+}
+
+#kb-app-root .kb-s2-car-hazard{font-size:22px;filter:drop-shadow(0 2px 3px #0009);animation:kbHazardPulse .75s ease-in-out infinite alternate}
+@keyframes kbHazardPulse{from{transform:scale(.92);opacity:.82}to{transform:scale(1.08);opacity:1}}

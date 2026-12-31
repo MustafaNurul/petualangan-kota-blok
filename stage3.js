@@ -49,6 +49,8 @@
   let weatherOverrideFromHost = false;
   let weatherUpdateFn = null;
   let lastWeatherPublishKey = '';
+  let activeWeatherOverride = null;
+  const WEATHER_OVERRIDE_MS = 30 * 60 * 1000;
   let lastPetActionAt = 0;
   let lastStatus = '';
 
@@ -261,19 +263,28 @@
       render();
     }));
     unsubscribers.push(bridge.watchFeature('s3-weather', (records) => {
-      if (!bridge || bridge.slot === 'slot1') return;
-      const hostPackets = Object.entries(records || {}).filter(([uid, packet]) => {
+      if (!bridge) return;
+      const manualPackets = Object.entries(records || {}).map(([uid, packet]) => {
         const data = packet && packet.data;
-        const updatedAt = Number(packet && packet.updatedAt) || 0;
-        return uid !== bridge.playerId && data && Number.isInteger(Number(data.mode)) && Number(data.mode) >= 0 && Number(data.mode) <= 3 && Date.now() - updatedAt < 180000;
-      }).sort((a, b) => (Number(b[1].updatedAt) || 0) - (Number(a[1].updatedAt) || 0));
-      if (hostPackets.length) {
-        weatherOverrideFromHost = true;
-        applyWeatherMode(Number(hostPackets[0][1].data.mode));
-      } else {
-        weatherOverrideFromHost = false;
-        if (weatherUpdateFn) weatherUpdateFn();
-      }
+        const envelopeTime = Number(packet && packet.updatedAt) || 0;
+        // changedAt is a Firebase server timestamp, so devices with slightly
+        // different local clocks still agree on which manual weather wins.
+        const changedAt = Number(data && data.changedAt) || envelopeTime;
+        return { uid, data, changedAt };
+      }).filter((item) => item.data && item.data.source === 'manual' &&
+        Number.isInteger(Number(item.data.mode)) && Number(item.data.mode) >= 0 && Number(item.data.mode) <= 3 &&
+        item.changedAt > 0 && Date.now() - item.changedAt < WEATHER_OVERRIDE_MS + 120000)
+        .sort((a, b) => b.changedAt - a.changedAt);
+      activeWeatherOverride = manualPackets.length ? {
+        mode: Number(manualPackets[0].data.mode),
+        until: manualPackets[0].changedAt + WEATHER_OVERRIDE_MS,
+        by: String(manualPackets[0].data.changedBy || 'Teman'),
+        uid: manualPackets[0].uid
+      } : null;
+      weatherOverrideFromHost = !!activeWeatherOverride;
+      if (activeWeatherOverride) applyWeatherMode(activeWeatherOverride.mode);
+      else if (weatherUpdateFn) weatherUpdateFn();
+      if (activeTab === 'weather') render();
     }));
     if (weatherUpdateFn) weatherUpdateFn();
     await saveProfile();
@@ -287,6 +298,7 @@
     bridge = null;
     remotePublic = {};
     weatherOverrideFromHost = false;
+    activeWeatherOverride = null;
   }
 
   function applyWeatherMode(mode) {
@@ -301,42 +313,85 @@
     if (changed && typeof global.KotaBlokSetTimeOfDay === 'function') global.KotaBlokSetTimeOfDay(mode);
   }
 
+  function readJakartaClock() {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date());
+    const vals = {};
+    parts.forEach((part) => { vals[part.type] = part.value; });
+    const hour = Number(vals.hour || 12);
+    const date = String(vals.year || '2026') + String(vals.month || '01') + String(vals.day || '01');
+    const block = Math.floor(hour / 3);
+    let mode;
+    if (hour >= 5 && hour < 9) mode = 1;
+    else if (hour >= 9 && hour < 16) mode = 0;
+    else if (hour >= 16 && hour < 19) mode = 1;
+    else mode = 2;
+    const hash = (Number(date) * 31 + block * 1103515245) >>> 0;
+    if (hour >= 11 && hour <= 18 && hash % 5 === 0) mode = 3;
+    return { hour, date, block, mode, key: date + '-' + block + '-' + mode };
+  }
+
+  async function setSharedWeather(mode) {
+    const numeric = Number(mode);
+    if (!Number.isInteger(numeric) || numeric < 0 || numeric > 3) return false;
+    const overrideUntil = Date.now() + WEATHER_OVERRIDE_MS;
+    activeWeatherOverride = { mode: numeric, until: overrideUntil, by: bridge ? (bridge.playerName || 'Pemain') : 'Anda', uid: bridge && bridge.playerId };
+    weatherOverrideFromHost = true;
+    applyWeatherMode(numeric);
+    render();
+    if (connected() && typeof bridge.publishFeature === 'function') {
+      const ok = await bridge.publishFeature('s3-weather', {
+        mode: numeric,
+        source: 'manual',
+        changedBy: String(bridge.playerName || 'Pemain').slice(0, 24),
+        changedAt: global.firebase && global.firebase.database && global.firebase.database.ServerValue
+          ? global.firebase.database.ServerValue.TIMESTAMP : Date.now(),
+        overrideDurationMs: WEATHER_OVERRIDE_MS,
+        overrideUntil,
+        room: String(bridge.room || '').slice(0, 16)
+      });
+      if (!ok) {
+        setStatus('Suasana berubah di perangkat ini, tetapi belum tersinkron ke teman. Periksa koneksi ruang dan Firebase Rules.', 'error');
+        return false;
+      }
+      setStatus('Suasana ' + WEATHER[numeric].label + ' diterapkan untuk semua pemain selama 30 menit.', 'success');
+      return true;
+    }
+    setStatus('Suasana ' + WEATHER[numeric].label + ' diterapkan di perangkat ini. Gabung ruang untuk menyinkronkan ke teman.', 'info');
+    return true;
+  }
+
   function startWeatherClock() {
     global.KotaBlokAutoWeather = true;
     const update = () => {
-      const parts = new Intl.DateTimeFormat('en-US', {
-        timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'
-      }).formatToParts(new Date());
-      const vals = {};
-      parts.forEach((part) => { vals[part.type] = part.value; });
-      const hour = Number(vals.hour || 12);
-      const dateSeed = Number(String(vals.year || '2026') + String(vals.month || '01') + String(vals.day || '01'));
-      const block = Math.floor(hour / 3);
-      let mode;
-      if (hour >= 5 && hour < 9) mode = 1;
-      else if (hour >= 9 && hour < 16) mode = 0;
-      else if (hour >= 16 && hour < 19) mode = 1;
-      else mode = 2;
-      const hash = (dateSeed * 31 + block * 1103515245) >>> 0;
-      if (hour >= 11 && hour <= 18 && hash % 5 === 0) mode = 3;
-      const key = localDayKey() + '-' + block + '-' + mode;
-      if (connected() && bridge.slot === 'slot1') {
-        weatherOverrideFromHost = false;
-        if (key !== lastWeatherPublishKey) {
-          lastWeatherPublishKey = key;
-          bridge.publishFeature('s3-weather', { mode, day: localDayKey(), block, key, publishedAt: Date.now() })
-            .then((ok) => { if (!ok) setStatus('Cuaca lokal aktif; sinkronisasi cuaca ruang belum berhasil.', 'error'); });
-        }
-        applyWeatherMode(mode);
-      } else if (!weatherOverrideFromHost) {
-        applyWeatherMode(mode);
+      const clock = readJakartaClock();
+      if (activeWeatherOverride && activeWeatherOverride.until > Date.now()) {
+        applyWeatherMode(activeWeatherOverride.mode);
+        return;
       }
+      activeWeatherOverride = null;
+      weatherOverrideFromHost = false;
+      if (connected() && bridge.slot === 'slot1' && clock.key !== lastWeatherPublishKey) {
+        lastWeatherPublishKey = clock.key;
+        bridge.publishFeature('s3-weather', {
+          mode: clock.mode, source: 'automatic', day: localDayKey(), block: clock.block,
+          key: clock.key, publishedAt: Date.now(), room: String(bridge.room || '').slice(0, 16)
+        }).then((ok) => { if (!ok) setStatus('Cuaca otomatis aktif di perangkat ini; sinkronisasi ruang belum berhasil.', 'error'); });
+      }
+      applyWeatherMode(clock.mode);
     };
     weatherUpdateFn = update;
     update();
     if (weatherTimer) global.clearInterval(weatherTimer);
-    weatherTimer = global.setInterval(update, 60000);
+    weatherTimer = global.setInterval(update, 15000);
   }
+
+  global.KotaBlokSetSharedWeather = setSharedWeather;
+  global.KotaBlokGetWeatherState = () => ({
+    mode: currentWeatherMode == null ? readJakartaClock().mode : currentWeatherMode,
+    override: activeWeatherOverride ? { mode: activeWeatherOverride.mode, until: activeWeatherOverride.until, by: activeWeatherOverride.by } : null
+  });
 
   function createPanel() {
     if ($('kb-stage3-modal')) return;
@@ -591,9 +646,24 @@
     card.appendChild(el('strong', '', info.label));
     card.appendChild(el('p', '', info.text));
     card.appendChild(el('small', '', 'Waktu Kota Blok: ' + hourText + ' WIB'));
-    card.appendChild(el('p', 'kb-s3-muted', 'Kedua perangkat menggunakan jadwal Asia/Jakarta yang sama. Perubahan suasana diterapkan pada langit, pencahayaan, kabut, dan efek hujan di dunia 3D.'));
+    card.appendChild(el('p', 'kb-s3-muted', 'Semua pemain di ruang yang sama melihat suasana yang sama: langit, pencahayaan, kabut, lampu kota, dan efek hujan.'));
+    if (activeWeatherOverride && activeWeatherOverride.until > Date.now()) {
+      const remaining = Math.max(1, Math.ceil((activeWeatherOverride.until - Date.now()) / 60000));
+      card.appendChild(el('small', 'kb-s3-muted', 'Pengaturan manual oleh ' + activeWeatherOverride.by + ' • kembali otomatis sekitar ' + remaining + ' menit lagi.'));
+    } else {
+      card.appendChild(el('small', 'kb-s3-muted', 'Mode otomatis mengikuti jam Asia/Jakarta. Siapa pun di ruang dapat mengubah suasana untuk semua pemain.'));
+    }
     wrap.appendChild(card);
-    wrap.appendChild(el('p', 'kb-s3-muted', 'Cuaca diperbarui otomatis setiap menit. Tombol Siang/Senja/Malam/Hujan manual dinonaktifkan selama siklus otomatis aktif.'));
+    const controls = el('div', 'kb-s3-weather-controls');
+    WEATHER.forEach((item) => {
+      const b = button(item.icon + ' ' + item.label, () => {
+        setSharedWeather(item.mode).catch((error) => setStatus('Gagal mengubah suasana: ' + (error.message || 'koneksi bermasalah'), 'error'));
+      }, 'kb-s3-weather-choice');
+      b.setAttribute('aria-pressed', String(currentWeatherMode === item.mode));
+      controls.appendChild(b);
+    });
+    wrap.appendChild(controls);
+    wrap.appendChild(el('p', 'kb-s3-muted', 'Pilih suasana untuk semua pemain. Perubahan manual bertahan 30 menit sebelum kembali ke siklus otomatis.'));
     content.replaceChildren(wrap);
   }
 

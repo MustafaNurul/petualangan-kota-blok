@@ -87,6 +87,7 @@
         <div class="kb-s2-status" id="kb-s2-status" role="status" aria-live="polite">Belum terhubung ke ruang multiplayer.</div>
         <nav class="kb-s2-tabs" aria-label="Pilihan aktivitas">
           <button type="button" data-s2-tab="parkour">🏃 Parkour</button>
+          <button type="button" data-s2-tab="cars">🚗 Balap Mobil</button>
           <button type="button" data-s2-tab="soccer">⚽ Sepak Bola</button>
           <button type="button" data-s2-tab="festival">🎪 Festival</button>
           <button type="button" data-s2-tab="emotes">😀 Emote</button>
@@ -176,7 +177,7 @@
     memoryInput = [];
     memoryVisibleUntil = 0;
     lastActionMessage = '';
-    activeTab = incoming.mode === 'soccer' ? 'soccer' : incoming.mode.startsWith('festival-') ? 'festival' : 'parkour';
+    activeTab = incoming.mode === 'soccer' ? 'soccer' : incoming.mode === 'car-race' ? 'cars' : incoming.mode.startsWith('festival-') ? 'festival' : 'parkour';
     if (timerHandle) global.clearInterval(timerHandle);
     timerHandle = global.setInterval(tick, 250);
     setStatus('Pertandingan baru: ' + modeLabel(incoming.mode) + '. Bersiaplah!', 'success');
@@ -186,6 +187,32 @@
   function onProgressRecords(records) {
     remoteProgress = records || {};
     renderScoreSummary();
+    // Keep the rival HUD live while either player is in a running activity.
+    const panel = $('kb-stage2-modal');
+    if (panel && !panel.hidden && ['parkour', 'cars', 'soccer', 'scores'].includes(activeTab)) render();
+  }
+
+  function getRivalProgress() {
+    if (!bridge || !currentSession) return null;
+    return Object.entries(remoteProgress || {})
+      .map(([uid, packet]) => ({ uid, data: packet && packet.data }))
+      .find((item) => item.uid !== bridge.playerId && item.data && item.data.sessionId === currentSession.id) || null;
+  }
+
+  function appendRivalStatus(card, mode) {
+    const rival = getRivalProgress();
+    if (!rival) {
+      card.appendChild(el('p', 'kb-s2-rival', 'Teman: menunggu progres…'));
+      return null;
+    }
+    const data = rival.data;
+    let text = (data.name || 'Teman') + ': ';
+    if (mode === 'parkour') text += 'rintangan ' + Math.min(8, Number(data.progress) || 0) + '/8';
+    else if (mode === 'soccer') text += (Number(data.goals) || 0) + ' gol dari ' + (Number(data.shots) || 0) + '/5 tendangan';
+    else if (mode === 'car-race') text += Math.floor(Number(data.distance) || 0) + ' / ' + (Number(currentSession.trackLength) || 900) + ' m';
+    text += data.status === 'finished' ? ' • FINIS' : ' • BERMAIN';
+    card.appendChild(el('p', 'kb-s2-rival', '🏁 ' + text));
+    return data;
   }
 
   function onEmoteRecords(records) {
@@ -212,7 +239,7 @@
   }
 
   function modeLabel(mode) {
-    return ({ parkour: 'Parkour Challenge', soccer: 'Sepak Bola Penalti', 'festival-tap': 'Tangkap Bintang', 'festival-quiz': 'Kuis Kilat', 'festival-memory': 'Ingat Urutan' })[mode] || 'Aktivitas';
+    return ({ parkour: 'Parkour Challenge', 'car-race': 'Balap Mobil Kota Blok', soccer: 'Sepak Bola Penalti', 'festival-tap': 'Tangkap Bintang', 'festival-quiz': 'Kuis Kilat', 'festival-memory': 'Ingat Urutan' })[mode] || 'Aktivitas';
   }
 
   function makeId() {
@@ -262,6 +289,13 @@
     if (mode === 'parkour') {
       session.tasks = Array.from({ length: 8 }, () => TASKS[Math.floor(Math.random() * TASKS.length)].id);
     }
+    if (mode === 'car-race') {
+      const random = seeded(seed);
+      session.trackLength = 900;
+      session.obstacles = Array.from({ length: 9 }, (_, index) => ({
+        at: 90 + index * 88, lane: Math.floor(random() * 3), type: ['cone', 'barrier', 'puddle'][Math.floor(random() * 3)]
+      }));
+    }
     if (mode === 'festival-quiz') session.quiz = buildQuiz(seed);
     if (mode === 'festival-memory') session.sequence = Array.from({ length: 4 }, () => Math.floor(Math.random() * 4));
     const ok = await publish('s2-round', session);
@@ -308,6 +342,7 @@
       errors: 0, startedAt: Date.now(), updatedAt: Date.now()
     };
     if (currentSession.mode === 'parkour') Object.assign(base, { taskIndex: 0 });
+    if (currentSession.mode === 'car-race') Object.assign(base, { distance: 0, lane: 1, boost: 100, collisions: 0, obstacleIndex: 0, gasPulses: 0 });
     if (currentSession.mode === 'soccer') Object.assign(base, { shots: 0, goals: 0 });
     if (currentSession.mode === 'festival-tap') Object.assign(base, { taps: 0 });
     if (currentSession.mode === 'festival-quiz') Object.assign(base, { questionIndex: 0, correct: 0 });
@@ -331,6 +366,7 @@
     if (!localProgress) return;
     const elapsed = Math.max(0, now - Number(currentSession.startAt || now));
     if (currentSession.mode === 'parkour' && localProgress.status === 'playing' && elapsed > 90000) finishLocal('Waktu habis');
+    if (currentSession.mode === 'car-race' && localProgress.status === 'playing' && elapsed > 60000) finishLocal('Waktu balapan selesai');
     if (currentSession.mode === 'festival-tap' && localProgress.status === 'playing' && elapsed > 15000) finishLocal('Waktu selesai');
     const timer = $('kb-s2-timer');
     if (timer && currentSession.mode === 'festival-tap') timer.textContent = Math.max(0, 15 - Math.floor(elapsed / 1000)) + ' detik';
@@ -369,6 +405,111 @@
       lastActionMessage = 'Belum tepat. Coba aksi yang sesuai dengan rintangan.';
       render();
     }
+  }
+
+  function driveCar(action) {
+    if (!localProgress || localProgress.mode !== 'car-race' || localProgress.status !== 'playing') return;
+    const next = Object.assign({}, localProgress);
+    const currentLane = Number(next.lane) || 1;
+    if (action === 'left') next.lane = Math.max(0, currentLane - 1);
+    else if (action === 'right') next.lane = Math.min(2, currentLane + 1);
+    else if (action === 'turbo') {
+      if (Number(next.boost) < 20) { setStatus('Energi turbo belum cukup. Pilih gas biasa atau istirahat sejenak.', 'info'); return; }
+      next.boost = Math.max(0, Number(next.boost) - 20);
+      next.distance = Math.min(Number(currentSession.trackLength) || 900, Number(next.distance) + 48);
+      next.gasPulses = (Number(next.gasPulses) || 0) + 1;
+    } else if (action === 'gas') {
+      next.distance = Math.min(Number(currentSession.trackLength) || 900, Number(next.distance) + 24);
+      next.boost = Math.min(100, Number(next.boost) + 4);
+      next.gasPulses = (Number(next.gasPulses) || 0) + 1;
+    } else return;
+
+    const obstacles = Array.isArray(currentSession.obstacles) ? currentSession.obstacles : [];
+    let obstacleIndex = Number(next.obstacleIndex) || 0;
+    const previousDistance = Number(localProgress.distance) || 0;
+    let collisions = Number(next.collisions) || 0;
+    let hit = null;
+    while (obstacleIndex < obstacles.length && obstacles[obstacleIndex].at <= next.distance) {
+      const obstacle = obstacles[obstacleIndex];
+      if (obstacle.at > previousDistance && obstacle.lane === next.lane) {
+        collisions += 1;
+        hit = obstacle;
+        next.distance = Math.max(previousDistance, obstacle.at - 12);
+        next.boost = Math.max(0, next.boost - 12);
+        break;
+      }
+      obstacleIndex += 1;
+    }
+    if (!hit) obstacleIndex = Math.max(obstacleIndex, (Number(next.obstacleIndex) || 0));
+    else obstacleIndex += 1;
+    next.obstacleIndex = obstacleIndex;
+    next.collisions = collisions;
+    const distance = Math.max(0, Number(next.distance) || 0);
+    const score = Math.max(0, Math.floor(distance - collisions * 35 + (Number(next.boost) || 0) * 1.5));
+    const finished = distance >= (Number(currentSession.trackLength) || 900);
+    sendProgress({
+      lane: next.lane, distance, boost: next.boost, collisions, obstacleIndex,
+      gasPulses: next.gasPulses, progress: Math.floor(distance / 9), score,
+      status: finished ? 'finished' : 'playing', finishedAt: finished ? Date.now() : null,
+      message: hit ? 'Menabrak ' + (hit.type || 'rintangan') + '. Pindah jalur untuk menghindar.' : ''
+    });
+    if (hit) setStatus('💥 Menabrak rintangan! Kurangi kecepatan dan pilih jalur lain.', 'error');
+    else setStatus(action === 'turbo' ? '⚡ Turbo aktif!' : '🚗 Gas terus!', 'success');
+    if (finished) setStatus('🏁 FINIS! Skor balapan mobil: ' + score, 'success');
+    render();
+  }
+
+  function renderCarRace(content) {
+    if (!currentSession || currentSession.mode !== 'car-race') {
+      content.replaceChildren(hostStartCard('car-race', 'Balap Mobil Kota Blok', 'Pacu mobil di lintasan tiga jalur, hindari kerucut dan genangan, kumpulkan energi turbo, lalu capai garis finis 900 meter. Player 1 memulai sesi untuk kedua pemain.', '🚦 Mulai Balap Mobil'));
+      return;
+    }
+    const card = el('div', 'kb-s2-card-inner');
+    card.appendChild(el('div', 'kb-s2-hero-icon', '🏎️'));
+    card.appendChild(el('h3', 'kb-s2-h3', 'Balap Mobil Kota Blok'));
+    if (Date.now() < currentSession.startAt) {
+      const countNode = el('div', 'kb-s2-countdown', String(Math.max(1, Math.ceil((currentSession.startAt - Date.now()) / 1000))));
+      countNode.id = 'kb-s2-countdown';
+      card.appendChild(countNode);
+      card.appendChild(el('p', 'kb-s2-muted', 'Mesin menyala. Bersiap di garis start!'));
+    } else if (!localProgress || localProgress.mode !== 'car-race') {
+      card.appendChild(el('p', 'kb-s2-description', 'Menyiapkan mobil…'));
+    } else {
+      const distance = Math.max(0, Number(localProgress.distance) || 0);
+      const length = Number(currentSession.trackLength) || 900;
+      const pct = Math.min(100, distance / length * 100);
+      const rival = getRivalProgress();
+      card.appendChild(el('p', 'kb-s2-progress-label', 'Jarak ' + Math.floor(distance) + ' / ' + length + ' m • Skor ' + (Number(localProgress.score) || 0)));
+      const road = el('div', 'kb-s2-car-road');
+      const laneLabels = ['KIRI', 'TENGAH', 'KANAN'];
+      const hazards = Array.isArray(currentSession.obstacles) ? currentSession.obstacles : [];
+      const upcoming = hazards.find((item) => item.at >= distance && item.at - distance < 145);
+      for (let lane = 0; lane < 3; lane++) {
+        const laneNode = el('div', 'kb-s2-car-lane');
+        laneNode.appendChild(el('span', 'kb-s2-car-lane-name', laneLabels[lane]));
+        if (upcoming && upcoming.lane === lane) laneNode.appendChild(el('strong', 'kb-s2-car-hazard', upcoming.type === 'puddle' ? '💧' : upcoming.type === 'barrier' ? '🚧' : '🔺'));
+        if (rival && Number(rival.data.lane) === lane) laneNode.appendChild(el('strong', 'kb-s2-car-rival', '🏎️ TEMAN'));
+        if (Number(localProgress.lane) === lane) laneNode.appendChild(el('strong', 'kb-s2-car-player', '🚗 ANDA'));
+        road.appendChild(laneNode);
+      }
+      card.appendChild(road);
+      const progress = el('div', 'kb-s2-track');
+      const fill = el('div', 'kb-s2-track-fill'); fill.style.width = pct + '%'; progress.appendChild(fill); card.appendChild(progress);
+      card.appendChild(el('p', 'kb-s2-muted', '⚡ Energi turbo: ' + Math.round(Number(localProgress.boost) || 0) + '% • 💥 Tabrakan: ' + (Number(localProgress.collisions) || 0) + ' • ⛽ Akselerasi: ' + (Number(localProgress.gasPulses) || 0)));
+      appendRivalStatus(card, 'car-race');
+      if (localProgress.status === 'finished') {
+        card.appendChild(el('div', 'kb-s2-result', '🏆 FINIS! Skor ' + localProgress.score));
+        card.appendChild(el('p', 'kb-s2-muted', 'Lihat Papan Skor untuk membandingkan hasil kedua pemain.'));
+      } else {
+        const controls = el('div', 'kb-s2-action-grid three');
+        [['left','⬅️ Kiri'],['gas','⛽ Gas'],['right','Kanan ➡️'],['turbo','⚡ Turbo']].forEach(([action,label]) => {
+          const btn = el('button', 'kb-s2-action', label); btn.type = 'button'; btn.addEventListener('click', () => driveCar(action)); controls.appendChild(btn);
+        });
+        card.appendChild(controls);
+        card.appendChild(el('p', 'kb-s2-muted', 'Hindari rintangan dengan berpindah jalur sebelum menekan Gas. Turbo mempercepat mobil, tetapi menghabiskan energi.'));
+      }
+    }
+    content.replaceChildren(card);
   }
 
   function shootSoccer(lane) {
@@ -438,6 +579,7 @@
       return;
     }
     if (activeTab === 'parkour') renderParkour(content);
+    else if (activeTab === 'cars') renderCarRace(content);
     else if (activeTab === 'soccer') renderSoccer(content);
     else if (activeTab === 'festival') renderFestival(content);
     else if (activeTab === 'emotes') renderEmotes(content);
@@ -446,7 +588,7 @@
 
   function hostStartCard(mode, title, desc, buttonText) {
     const card = el('div', 'kb-s2-card-inner');
-    card.appendChild(el('div', 'kb-s2-hero-icon', mode === 'parkour' ? '🏃' : mode === 'soccer' ? '⚽' : '🎪'));
+    card.appendChild(el('div', 'kb-s2-hero-icon', mode === 'parkour' ? '🏃' : mode === 'soccer' ? '⚽' : mode === 'car-race' ? '🚗' : '🎪'));
     card.appendChild(el('h3', 'kb-s2-h3', title));
     card.appendChild(el('p', 'kb-s2-description', desc));
     const btn = el('button', 'kb-s2-primary', buttonText || 'Mulai bersama');
@@ -468,8 +610,11 @@
     card.appendChild(el('div', 'kb-s2-hero-icon', '🏃'));
     card.appendChild(el('h3', 'kb-s2-h3', 'Parkour Challenge'));
     card.appendChild(el('p', 'kb-s2-description', 'Lewati semua rintangan sebelum waktu habis.'));
+    appendRivalStatus(card, 'parkour');
     if (Date.now() < currentSession.startAt) {
-      card.appendChild(el('div', 'kb-s2-countdown', String(Math.max(1, Math.ceil((currentSession.startAt - Date.now()) / 1000))), 'kb-s2-countdown'));
+      const countNode = el('div', 'kb-s2-countdown', String(Math.max(1, Math.ceil((currentSession.startAt - Date.now()) / 1000))));
+      countNode.id = 'kb-s2-countdown';
+      card.appendChild(countNode);
       card.appendChild(el('p', 'kb-s2-muted', 'Bersiaplah! Tantangan dimulai sebentar lagi.'));
     } else if (localProgress && localProgress.mode === 'parkour') {
       const idx = Number(localProgress.taskIndex) || 0;
@@ -506,8 +651,11 @@
     const card = el('div', 'kb-s2-card-inner');
     card.appendChild(el('div', 'kb-s2-hero-icon', '⚽'));
     card.appendChild(el('h3', 'kb-s2-h3', 'Adu Penalti Kota Blok'));
+    appendRivalStatus(card, 'soccer');
     if (Date.now() < currentSession.startAt) {
-      card.appendChild(el('div', 'kb-s2-countdown', String(Math.max(1, Math.ceil((currentSession.startAt - Date.now()) / 1000)))));
+      const countNode = el('div', 'kb-s2-countdown', String(Math.max(1, Math.ceil((currentSession.startAt - Date.now()) / 1000))));
+      countNode.id = 'kb-s2-countdown';
+      card.appendChild(countNode);
     } else if (!localProgress || localProgress.mode !== 'soccer') {
       card.appendChild(el('p', 'kb-s2-description', 'Menyiapkan pertandingan...'));
     } else if (localProgress.status === 'finished') {
@@ -615,7 +763,7 @@
     const list=el('div','kb-s2-score-list');
     const entries=Object.entries(remoteProgress||{}).map(([uid,packet])=>({uid,data:packet&&packet.data})).filter(item=>item.data && (!currentSession || item.data.sessionId === currentSession.id));
     entries.sort((a,b)=>(Number(b.data.score)||0)-(Number(a.data.score)||0));
-    if(!entries.length){list.appendChild(el('p','kb-s2-muted','Belum ada hasil aktivitas. Mulai Parkour, Sepak Bola, atau Festival.'));}
+    if(!entries.length){list.appendChild(el('p','kb-s2-muted','Belum ada hasil aktivitas. Mulai Parkour, Balap Mobil, Sepak Bola, atau Festival.'));}
     entries.forEach((item,index)=>{
       const row=el('div','kb-s2-score-row');
       const rank=el('span','kb-s2-score-rank',index===0?'🥇':index===1?'🥈':'🏅');

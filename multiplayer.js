@@ -89,6 +89,8 @@
       this.pendingIceCandidates = [];
       this.voiceSetupPromise = null;
       this.voiceCallStarting = false;
+      this.voiceRecoveryTimer = null;
+      this.voiceRecoveryAttempts = 0;
       this.listeners = new Map();
       this.lastState = {
         name: this.playerName,
@@ -359,12 +361,22 @@
     _rtcConfiguration() {
       const supplied = global.KOTA_BLOK_RTC_CONFIG;
       if (supplied && Array.isArray(supplied.iceServers) && supplied.iceServers.length) {
-        return Object.assign({}, supplied, { iceServers: supplied.iceServers });
+        return Object.assign({
+          iceCandidatePoolSize: 8,
+          bundlePolicy: 'max-bundle',
+          rtcpMuxPolicy: 'require'
+        }, supplied, { iceServers: supplied.iceServers });
       }
-      return { iceServers: DEFAULT_ICE_SERVERS };
+      return {
+        iceServers: DEFAULT_ICE_SERVERS,
+        iceCandidatePoolSize: 8,
+        bundlePolicy: 'max-bundle',
+        rtcpMuxPolicy: 'require'
+      };
     }
 
     async enableVoice() {
+      if (this.voiceEnabled && this.localStream && this.localStream.getAudioTracks().some((track) => track.readyState === 'live')) return true;
       if (!this.connected || !this.serverConnected) throw new Error('Masuk ke ruang online terlebih dahulu sebelum mengaktifkan suara.');
       if (!global.navigator || !global.navigator.mediaDevices || !global.navigator.mediaDevices.getUserMedia) {
         throw new Error('Browser ini tidak mendukung akses mikrofon. Gunakan browser terbaru melalui HTTPS.');
@@ -421,6 +433,9 @@
 
     async disableVoice() {
       this.voiceEnabled = false;
+      this.voiceRecoveryAttempts = 0;
+      if (this.voiceRecoveryTimer) global.clearTimeout(this.voiceRecoveryTimer);
+      this.voiceRecoveryTimer = null;
       try {
         if (this.voicePresenceRef && this.playerId && this.serverConnected) {
           await this.voicePresenceRef.child(this.playerId).remove();
@@ -510,21 +525,87 @@
         this.localStream.getTracks().forEach((track) => pc.addTrack(track, this.localStream));
       }
       pc.ontrack = (event) => {
-        this.remoteStream = event.streams && event.streams[0] ? event.streams[0] : this.remoteStream;
-        if (!this.remoteStream) {
-          this.remoteStream = new global.MediaStream();
-          this.remoteStream.addTrack(event.track);
+        // Build one stable remote stream for Safari/Chrome/Firefox. Some mobile
+        // browsers omit event.streams[0] or fire track before audio is unmuted.
+        if (event.streams && event.streams[0]) {
+          this.remoteStream = event.streams[0];
+        } else {
+          if (!this.remoteStream) this.remoteStream = new global.MediaStream();
+          if (event.track && !this.remoteStream.getTracks().some((track) => track.id === event.track.id)) {
+            this.remoteStream.addTrack(event.track);
+          }
+        }
+        if (event.track) {
+          event.track.enabled = true;
+          event.track.onunmute = () => {
+            this.emit('voice:diagnostic', { code: 0, message: 'Audio teman mulai diterima.' });
+            this.emit('voice:remote-stream', { stream: this.remoteStream, peerName: this.voicePeerName });
+          };
+          event.track.onmute = () => this.emit('voice:diagnostic', { code: 0, message: 'Audio teman sementara terdiam; menunggu paket suara.' });
+          event.track.onended = () => this.emit('voice:diagnostic', { code: 0, message: 'Track audio teman berakhir.' });
         }
         this.emit('voice:remote-stream', { stream: this.remoteStream, peerName: this.voicePeerName });
       };
       pc.onconnectionstatechange = () => {
-        this._emitVoiceState();
-        if (pc.connectionState === 'failed') {
-          this.emit('voice:error', { message: 'Koneksi suara gagal. Coba jaringan lain atau siapkan TURN server.' });
+        const state = pc.connectionState;
+        if (state === 'connected') {
+          this.voiceRecoveryAttempts = 0;
+          if (this.voiceRecoveryTimer) global.clearTimeout(this.voiceRecoveryTimer);
+          this.voiceRecoveryTimer = null;
+        } else if (state === 'failed') {
+          this._scheduleVoiceRecovery(1200);
+        } else if (state === 'disconnected') {
+          this._scheduleVoiceRecovery(4500);
         }
+        this._emitVoiceState();
       };
-      pc.oniceconnectionstatechange = () => this._emitVoiceState();
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+          this.voiceRecoveryAttempts = 0;
+          if (this.voiceRecoveryTimer) global.clearTimeout(this.voiceRecoveryTimer);
+          this.voiceRecoveryTimer = null;
+        } else if (pc.iceConnectionState === 'failed') {
+          this._scheduleVoiceRecovery(1200);
+        } else if (pc.iceConnectionState === 'disconnected') {
+          this._scheduleVoiceRecovery(4500);
+        }
+        this._emitVoiceState();
+      };
+      pc.onicecandidateerror = (event) => {
+        this.emit('voice:diagnostic', { code: event.errorCode || 0, message: event.errorText || 'ICE candidate error' });
+      };
+      pc.onicegatheringstatechange = () => {
+        this.emit('voice:diagnostic', { code: 0, message: 'Pengumpulan jalur suara: ' + pc.iceGatheringState });
+      };
       return pc;
+    }
+
+    _scheduleVoiceRecovery(delay) {
+      if (this.voiceRecoveryTimer || !this.voiceEnabled || this.stopping) return;
+      this.voiceRecoveryTimer = global.setTimeout(async () => {
+        this.voiceRecoveryTimer = null;
+        if (!this.voiceEnabled || this.stopping || !this.connected || !this.serverConnected) return;
+        const peer = this._peerFromRoom();
+        if (!peer || !this.voicePresence[peer.id]) return;
+        if (this.voiceRecoveryAttempts >= 2) {
+          this.emit('voice:error', { message: 'Koneksi suara belum terbentuk setelah 2 percobaan. Periksa izin mikrofon dan speaker pada kedua perangkat. Jika memakai jaringan sekolah/operator yang ketat, tambahkan TURN server pada rtc-config.js.' });
+          this._emitVoiceState();
+          return;
+        }
+        this.voiceRecoveryAttempts += 1;
+        try {
+          if (String(this.playerId) < String(peer.id)) {
+            await this._closePeerConnection({ removeCall: true });
+            await this._startVoiceOffer(peer);
+          } else {
+            await this._closePeerConnection({ removeCall: false });
+            this._watchVoiceOffer(peer);
+          }
+          this._emitVoiceState('Koneksi suara sedang dicoba ulang…');
+        } catch (error) {
+          this._voiceFailure(error);
+        }
+      }, Math.max(500, Number(delay) || 1500));
     }
 
     _subscribeCall(ref, handler) {
@@ -661,7 +742,7 @@
       this.voiceCandidateOutRef = answerCandidatesRef;
       pc.onicecandidate = (event) => this._writeIceCandidate(answerCandidatesRef, event.candidate);
       this._listenForIce(offerCandidatesRef, pc);
-      this._listenForIce(answerCandidatesRef, pc);
+      // answerCandidatesRef is this device's own outgoing ICE stream; do not read it back.
       await pc.setRemoteDescription(new global.RTCSessionDescription({ type: meta.offer.type || 'offer', sdp: meta.offer.sdp }));
       await this._flushPendingIce(pc);
       const answer = await pc.createAnswer();
@@ -821,6 +902,8 @@
     }
 
     _detachListeners() {
+      if (this.voiceRecoveryTimer) global.clearTimeout(this.voiceRecoveryTimer);
+      this.voiceRecoveryTimer = null;
       if (this.playersRef && this.playersHandler) this.playersRef.off('value', this.playersHandler);
       if (this.messagesQuery && this.messagesHandler) this.messagesQuery.off('value', this.messagesHandler);
       if (this.voicePresenceRef && this.voicePresenceHandler) this.voicePresenceRef.off('value', this.voicePresenceHandler);
