@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#87CEEB" />
+  <title>Petualangan Kota Blok — Literasi &amp; Numerasi Kelas 3-4 SD</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- Firebase Realtime Database untuk multiplayer online -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js" defer></script>
+  <script src="firebase-config.js" defer></script>
+  <script src="rtc-config.js" defer></script>
+  <script src="admin.js" defer></script>
+  <script src="multiplayer.js" defer></script>
+  <script src="game.js" defer></script>
+</head>
+<body style="margin:0;padding:0;">
+  <div id="kb-app-root" class="kb-standalone kb-prestart">
+<!-- Wadah Canvas 3D -->
+  <div id="game-container"></div>
+
+  <div id="hud-top">
+    <div id="hud-stats-row">
+      <div class="kb-stats">
+        <div id="hud-player-card"><span id="hud-avatar-icon" class="kb-face kb-boy"></span><span id="hud-player-name">Alvarezy</span><span id="kb-online-badge" class="kb-online-badge" hidden>🌐 <b id="kb-online-count">1</b></span></div>
+        <b><svg class="kb-icon kb-i-star" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path fill="#ffda36" stroke="#ff9d02" stroke-width="1.8" d="m12 2 3.3 6.4 7.2 1.2-5.2 5.1 1.2 7.1-6.5-3.4-6.5 3.4 1.2-7.1-5.2-5.1 7.2-1.2z"/></svg><span id="hud-stars">0</span></b>
+        <b><svg class="kb-icon kb-i-flag" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 21V4c5-4 11 4 16 0v10c-5 4-11-4-16 0"/></svg><span id="hud-quests">0 / 6</span></b>
+      </div>
+      <button id="kb-guide" type="button" title="Buka peta kota"><i><svg class="kb-icon kb-i-arrow" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path fill="currentColor" d="m12 2 8 19-8-4-8 4z"/></svg></i><span id="hud-nearest"></span></button>
+    </div>
+    <div class="kb-actions-wrap">
+      <div id="hud-top-actions">
+        <button type="button" id="kb-race" title="Balap Cincin [G]" aria-label="Balap Cincin"><svg class="kb-icon kb-i-race" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 22V3h16v12H4"/><path stroke="none" fill="currentColor" d="M4 3h5.33v6H4zM9.33 9h5.34v6H9.33zm5.34-6H20v6h-5.33z"/></svg><span>Balap</span></button>
+        <button type="button" id="btn-build-toggle" title="Studio Blok [B]" aria-label="Bangun"><svg class="kb-icon kb-i-build" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m12 3 9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7.5 5.5l9 5"/></svg><span>Bangun</span></button>
+        <button type="button" id="btn-map" title="Peta kota [M]" aria-label="Peta kota"><svg class="kb-icon kb-i-map" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m2 5 7-2 6 3 7-2v15l-7 2-6-3-7 2zM9 3v15m6-12v15"/></svg><span>Peta</span></button>
+        <button type="button" id="btn-time" title="Ganti waktu [T]" aria-label="Ganti waktu"><i id="time-icon">☀️</i><span id="time-label">Siang</span></button>
+        <button type="button" id="btn-sound" title="Suara" aria-label="Suara" class="kb-audio"><svg class="kb-icon kb-i-sound" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path fill="currentColor" stroke-width="1.7" d="M3 9h3l5-4v14l-5-4H3z"/><path d="M15 9a5.1 5.1 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/></svg><svg class="kb-icon kb-i-silent" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path fill="currentColor" stroke-width="1.7" d="M3 9h3l5-4v14l-5-4H3z"/><path d="M15 9l6 6m0-6-6 6"/></svg></button>
+        <button type="button" id="btn-help" title="Cara bermain [H]" aria-label="Cara bermain"><svg class="kb-icon kb-i-help" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.4"/><path d="M9.3 9a2.75 2.75 0 0 1 5.4.7c0 2.3-2.7 2.4-2.7 4.1M12 17v.1"/></svg></button>
+        <button type="button" id="kb-admin-open" title="Login Admin" aria-label="Login Admin" class="kb-admin-trigger">🛠️<span>Admin</span></button>
+        <button type="button" id="btn-fullscreen" title="Layar penuh" aria-label="Layar penuh" class="kb-fs"><svg class="kb-icon kb-i-full" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5M3 15v5a1 1 0 0 0 1 1h5m6 0h5a1 1 0 0 0 1-1v-5"/></svg><svg class="kb-icon kb-i-exit" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/></svg></button>
+      </div>
+      <button id="minimap-wrap" type="button" title="Peta kota"><canvas id="minimap-canvas" width="180" height="180"></canvas></button>
+    </div>
+  </div>
+  <div id="kb-track"><span id="kb-lap"></span><strong id="kb-clock"></strong><button type="button" id="kb-cancel" aria-label="Keluar dari balapan"><svg class="kb-icon kb-i-close" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div id="kb-count" class="hidden"></div>
+  <div id="kb-tips"><kbd>W A S D</kbd> Gerak <kbd>Spasi</kbd> Lompat <kbd>Shift</kbd> Turbo <kbd>E</kbd> Bicara</div>
+  <div id="modal-race" class="absolute inset-0 z-40 bg-slate-900/65 backdrop-blur-sm hidden items-center justify-center p-3">
+    <div class="animate-pop bg-white rounded-3xl max-w-md w-full max-h-[94%] overflow-y-auto p-5 sm:p-6 border-4 border-white text-center">
+      <div class="kb-flag"><svg class="kb-icon kb-i-race" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 22V3h16v12H4"/><path stroke="none" fill="currentColor" d="M4 3h5.33v6H4zM9.33 9h5.34v6H9.33zm5.34-6H20v6h-5.33z"/></svg></div>
+      <h2 id="kb-r-title">Balap Cincin</h2>
+      <p id="kb-r-info"></p><b id="kb-r-best"></b>
+      <button type="button" id="kb-r-start">Mulai balapan</button>
+      <button type="button" id="kb-r-exit">Kembali ke kota</button>
+    </div>
+  </div>
+  <!-- Toast / Pesan Singkat Mengambang -->
+  <div id="toast-box" role="status" class="absolute top-[52px] sm:top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none hidden w-[88%] max-w-md">
+    <div id="toast-text" class="animate-pop bg-slate-900/90 text-white font-display font-semibold px-4 py-2 rounded-full shadow-xl border-2 border-amber-400 text-xs sm:text-sm text-center">
+      +1 Bintang!
+    </div>
+  </div>
+
+  <!-- Prompt Interaksi saat dekat NPC / Pos -->
+  <div id="interact-prompt" class="absolute bottom-32 sm:bottom-24 left-1/2 -translate-x-1/2 z-20 hidden max-w-[90%]">
+    <button id="btn-interact-center" type="button" class="toy-btn bg-gradient-to-b from-emerald-400 to-emerald-600 text-white font-display font-bold px-4 py-2 sm:px-6 sm:py-3 rounded-2xl border-[3px] border-white shadow-xl flex items-center gap-2 text-sm sm:text-lg whitespace-nowrap">
+      <span>💬</span>
+      <span id="interact-label">Bicara dengan Bu Sari</span>
+      <span class="hidden sm:inline text-xs bg-white/25 px-1.5 py-0.5 rounded-lg">E</span>
+    </button>
+  </div>
+
+  <!-- TOOLBAR MODE BANGUN OBJEK DUNIA (Ramping & Tidak Menutupi Karakter) -->
+  <div id="build-toolbar" class="absolute bottom-3 left-1/2 -translate-x-1/2 z-[35] hidden w-[96%] sm:w-[92%] max-w-2xl">
+    <div class="animate-pop bg-white/95 backdrop-blur-md border-[3px] border-indigo-400 rounded-2xl sm:rounded-3xl p-2 sm:p-3 shadow-2xl">
+      <div class="flex items-center justify-between gap-1 mb-1.5 px-0.5">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="font-display font-bold text-indigo-700 text-xs sm:text-sm truncate">🏗️ Studio Blok</span>
+          <span id="build-count" class="text-[10px] sm:text-[11px] font-bold bg-indigo-100 text-indigo-700 px-1.5 sm:px-2 py-0.5 rounded-full shrink-0">0 / 120</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="btn-build-color" type="button" class="toy-btn bg-white border-2 border-slate-300 rounded-xl px-2 py-1 text-[11px] sm:text-xs font-bold flex items-center gap-1" title="Ganti Warna Blok [C]">
+            <span id="build-color-dot" class="w-3.5 h-3.5 rounded-full border border-slate-400 inline-block" style="background:#f97316"></span>
+            <span class="hidden sm:inline">Warna</span>
+          </button>
+          <button id="btn-build-rotate" type="button" class="toy-btn bg-sky-100 hover:bg-sky-200 border-2 border-sky-300 text-sky-800 rounded-xl px-2 py-1 text-[11px] sm:text-xs font-bold" title="Putar Objek [R]">↻<span class="hidden sm:inline"> Putar</span></button>
+          <button id="btn-build-clear" type="button" class="toy-btn bg-rose-100 hover:bg-rose-200 border-2 border-rose-300 text-rose-700 rounded-xl px-2 py-1 text-[11px] sm:text-xs font-bold" title="Bersihkan Semua Objek Buatan">🧹 Reset</button>
+          <button id="btn-build-close" type="button" class="w-7 h-7 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs flex items-center justify-center border-0" title="Tutup Mode Bangun [B]">✕</button>
+        </div>
+      </div>
+
+      <!-- Palet 10 Objek Blok -->
+      <div id="build-palette" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1.5"></div>
+
+      <!-- Tombol Aksi Utama (Pasang & Hapus Blok) -->
+      <div class="grid grid-cols-2 gap-1.5 sm:gap-2 mt-0.5">
+        <button id="btn-build-place" type="button" class="toy-btn bg-gradient-to-b from-emerald-400 to-emerald-600 text-white font-display font-bold py-1.5 sm:py-2 rounded-xl sm:rounded-2xl border-2 border-emerald-200 text-xs sm:text-sm">
+          ✅ Pasang Blok <span class="hidden sm:inline">[F]</span>
+        </button>
+        <button id="btn-build-remove" type="button" class="toy-btn bg-gradient-to-b from-rose-400 to-rose-600 text-white font-display font-bold py-1.5 sm:py-2 rounded-xl sm:rounded-2xl border-2 border-rose-200 text-xs sm:text-sm">
+          🗑️ Hapus Blok <span class="hidden sm:inline">[X]</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Kontrol Sentuh (Joystick Kiri & Tombol Lompat/Dash Kanan) -->
+  <div id="joystick-zone" aria-label="Joystick Gerak">
+    <div id="joystick-knob"></div>
+  </div>
+  <div id="kb-action-pad">
+    <button id="btn-dash" type="button" class="toy-btn dash-ready rounded-full bg-gradient-to-b from-cyan-300 to-sky-500 border-[3px] border-white text-slate-900 font-display font-bold text-[10px] sm:text-xs flex flex-col items-center justify-center shadow-xl" title="Lari Cepat [Shift]">
+      <svg class="kb-icon kb-i-bolt" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M14 2 4 14h7l-1 8 10-13h-7z" fill="currentColor"/></svg><span>Turbo</span>
+    </button>
+    <button id="btn-jump" type="button" class="toy-btn rounded-full bg-gradient-to-b from-amber-300 to-amber-500 border-4 border-white text-slate-900 font-display font-bold text-[11px] sm:text-xs flex flex-col items-center justify-center shadow-xl" title="Lompat Ganda [Spasi]">
+      <svg class="kb-icon kb-i-jump" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path stroke-width="3" d="M12 16V3m-7 7 7-7 7 7M5 21h14"/></svg><span>Lompat</span>
+    </button>
+  </div>
+
+  <div id="modal-start" class="absolute inset-0 z-40">
+    <div class="kb-art"></div>
+    <div class="kb-glints" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="kb-menu-tools">
+      <button type="button" id="start-sound" title="Suara" aria-label="Suara" class="kb-audio"><svg class="kb-icon kb-i-sound" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path fill="currentColor" stroke-width="1.7" d="M3 9h3l5-4v14l-5-4H3z"/><path d="M15 9a5.1 5.1 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/></svg><svg class="kb-icon kb-i-silent" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path fill="currentColor" stroke-width="1.7" d="M3 9h3l5-4v14l-5-4H3z"/><path d="M15 9l6 6m0-6-6 6"/></svg></button>
+      <button type="button" id="start-help" title="Cara bermain" aria-label="Cara bermain"><svg class="kb-icon kb-i-help" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.4"/><path d="M9.3 9a2.75 2.75 0 0 1 5.4.7c0 2.3-2.7 2.4-2.7 4.1M12 17v.1"/></svg></button>
+      <button type="button" id="kb-online-open" title="Main bersama teman secara online" aria-label="Multiplayer online"><svg class="kb-icon" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M2.8 19c.2-3.5 2.5-5.3 6.2-5.3 2.1 0 3.7.6 4.8 1.8M16.2 5.2a3.1 3.1 0 0 1 0 5.8M16.5 14c3.1.2 4.7 1.9 4.8 5M18.5 3.1v4.2M16.4 5.2h4.2"/></svg></button>
+      <button type="button" id="start-fs" class="kb-fs" title="Layar penuh" aria-label="Layar penuh"><svg class="kb-icon kb-i-full" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5M3 15v5a1 1 0 0 0 1 1h5m6 0h5a1 1 0 0 0 1-1v-5"/></svg><svg class="kb-icon kb-i-exit" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/></svg></button>
+    </div>
+    <div class="kb-home">
+      <h1 aria-label="Petualangan Kota Blok"><svg viewBox="0 0 620 276" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" stroke-linejoin="round">
+<defs>
+ <linearGradient id="kb-gold" x2="0" y2="100%"><stop stop-color="#ff9811"/><stop offset=".46" stop-color="#ffce19"/><stop offset="1" stop-color="#fff774"/></linearGradient>
+ <linearGradient id="kb-ice" x2="0" y2="100%"><stop stop-color="#bdeeff"/><stop offset=".45" stop-color="white"/></linearGradient>
+ <linearGradient id="kb-banner" x2="0" y2="100%"><stop stop-color="#ff6249"/><stop offset="1" stop-color="#f73727"/></linearGradient>
+ <g id="kb-p"><path transform="translate(112.5 74.3) rotate(-4.8) translate(-19.5 0) scale(0.055118 -0.069014)" d="M318 29Q318 16 257.0 8.0Q196 0 135.0 0.0Q74 0 57.0 7.0Q40 14 40 29V672Q40 720 328 720Q502 720 558 696Q626 668 650 620Q682 558 682 461Q682 328 636 268Q603 224 570.0 211.0Q537 198 515.5 192.5Q494 187 462 184Q418 180 342 180L318 181ZM319 347H343Q362 347 373.0 352.5Q384 358 392.5 382.5Q401 407 401.0 451.5Q401 496 391.5 519.5Q382 543 372.5 547.5Q363 552 350 552H319Z"/><path transform="translate(150.3 71.4) rotate(-3.9) translate(-16.8 0) scale(0.055118 -0.069014)" d="M547 0H123Q74 0 57.0 7.0Q40 14 40 29V662Q40 688 63.5 699.0Q87 710 148 710H550Q571 710 571.0 640.5Q571 571 562.0 534.5Q553 498 538 498Q473 498 319 511V444Q467 450 512 450Q539 450 539.0 387.0Q539 324 528.5 291.5Q518 259 500 259L319 263V199Q493 212 559 212Q580 212 580.0 142.0Q580 72 571.0 36.0Q562 0 547 0Z"/><path transform="translate(186.6 69.2) rotate(-3.0) translate(-17.9 0) scale(0.055118 -0.069014)" d="M186 24V454H47Q36 454 28.0 482.0Q20 510 20.0 565.5Q20 621 32.0 665.5Q44 710 64 710H605Q620 710 625.5 682.0Q631 654 631.0 601.0Q631 548 620.0 501.0Q609 454 590 454H465V24Q465 13 403.5 6.5Q342 0 280.5 0.0Q219 0 202.5 5.5Q186 11 186 24Z"/><path transform="translate(226.1 67.5) rotate(-2.0) translate(-20.0 0) scale(0.055118 -0.069014)" d="M40 279V646Q40 671 96.5 691.0Q153 711 228 711Q288 711 306 688Q319 670 319 657V359Q319 246 327.5 209.5Q336 173 364.0 173.0Q392 173 399.5 208.5Q407 244 407 360V646Q407 671 463.5 691.0Q520 711 594 711Q657 711 674 688Q686 670 686 657V279Q686 135 603.5 63.5Q521 -8 364.5 -8.0Q208 -8 124.0 63.5Q40 135 40 279Z"/><path transform="translate(268.0 66.4) rotate(-1.0) translate(-20.3 0) scale(0.055118 -0.069014)" d="M10 48Q10 72 99.0 354.5Q188 637 201 680Q206 693 281.5 701.5Q357 710 443.5 710.0Q530 710 539 680Q728 52 728.0 42.0Q728 32 716 22Q688 0 605 0Q428 0 424 42L417 107H321L316 51Q314 22 285.5 11.0Q257 0 183.0 0.0Q109 0 59.5 13.5Q10 27 10 48ZM396 297 381 477H359L342 297Z"/><path transform="translate(304.9 66.0) rotate(-0.1) translate(-15.0 0) scale(0.055118 -0.069014)" d="M124 0Q74 0 57.0 5.5Q40 11 40 24V646Q40 668 98.0 689.5Q156 711 228 711Q292 711 312 684Q319 674 319 664V221Q441 229 503 229Q524 229 524.0 162.5Q524 96 515.0 48.0Q506 0 491 0Z"/><path transform="translate(341.7 66.2) rotate(0.8) translate(-20.3 0) scale(0.055118 -0.069014)" d="M10 48Q10 72 99.0 354.5Q188 637 201 680Q206 693 281.5 701.5Q357 710 443.5 710.0Q530 710 539 680Q728 52 728.0 42.0Q728 32 716 22Q688 0 605 0Q428 0 424 42L417 107H321L316 51Q314 22 285.5 11.0Q257 0 183.0 0.0Q109 0 59.5 13.5Q10 27 10 48ZM396 297 381 477H359L342 297Z"/><path transform="translate(383.9 67.2) rotate(1.8) translate(-20.2 0) scale(0.055118 -0.069014)" d="M40 29V643Q40 668 97.5 689.0Q155 710 228 710Q254 710 267 708Q301 703 315 665L411 407H415V643Q415 668 472.0 689.0Q529 710 602 710Q665 710 682 686Q694 669 694 655V29Q694 16 632.5 8.0Q571 0 497.5 0.0Q424 0 417 19L324 265H319V29Q319 16 257.5 8.0Q196 0 135.0 0.0Q74 0 57.0 7.0Q40 14 40 29Z"/><path transform="translate(424.2 68.8) rotate(2.8) translate(-18.6 0) scale(0.055118 -0.069014)" d="M257 -8Q223 -8 194.0 -1.0Q165 6 133.5 28.5Q102 51 80 88Q30 172 30 341Q30 434 55.0 505.0Q80 576 118.0 615.5Q156 655 209.0 680.0Q262 705 308.0 712.5Q354 720 406 720Q526 720 575.0 699.5Q624 679 624 621Q624 575 607.0 521.5Q590 468 557 468Q549 468 489.0 483.5Q429 499 399 499Q313 499 313 354Q313 281 333.0 245.5Q353 210 383 206V296Q383 321 434.0 342.0Q485 363 532.0 363.0Q579 363 600.5 357.0Q622 351 630 340Q644 322 644 308V31Q644 18 591.5 10.0Q539 2 482.5 2.0Q426 2 411.0 7.5Q396 13 394 38L387 97H379Q372 54 343.5 23.0Q315 -8 257 -8Z"/><path transform="translate(464.7 71.1) rotate(3.8) translate(-20.3 0) scale(0.055118 -0.069014)" d="M10 48Q10 72 99.0 354.5Q188 637 201 680Q206 693 281.5 701.5Q357 710 443.5 710.0Q530 710 539 680Q728 52 728.0 42.0Q728 32 716 22Q688 0 605 0Q428 0 424 42L417 107H321L316 51Q314 22 285.5 11.0Q257 0 183.0 0.0Q109 0 59.5 13.5Q10 27 10 48ZM396 297 381 477H359L342 297Z"/><path transform="translate(506.8 74.2) rotate(4.8) translate(-20.2 0) scale(0.055118 -0.069014)" d="M40 29V643Q40 668 97.5 689.0Q155 710 228 710Q254 710 267 708Q301 703 315 665L411 407H415V643Q415 668 472.0 689.0Q529 710 602 710Q665 710 682 686Q694 669 694 655V29Q694 16 632.5 8.0Q571 0 497.5 0.0Q424 0 417 19L324 265H319V29Q319 16 257.5 8.0Q196 0 135.0 0.0Q74 0 57.0 7.0Q40 14 40 29Z"/></g><g id="kb-k"><path transform="translate(62.0 182.4) rotate(-2.5) translate(-35.0 0) scale(0.098796 -0.129577)" d="M40 31V644Q40 670 96.5 690.0Q153 710 227 710Q288 710 306 686Q319 669 319 655V490H327Q327 495 357 573Q414 720 440 720Q489 720 578 691Q621 677 652.0 650.5Q683 624 683 592Q683 572 642.5 514.5Q602 457 520 361Q539 341 568.0 310.0Q597 279 645.5 217.5Q694 156 694.0 130.0Q694 104 647.0 69.5Q600 35 547.0 13.5Q494 -8 468 -8Q451 -8 421.5 43.5Q392 95 350 198L319 161V31Q319 18 257.5 10.0Q196 2 135.0 2.0Q74 2 57.0 9.0Q40 16 40 31Z"/><path transform="translate(133.6 179.7) rotate(-1.8) translate(-37.3 0) scale(0.098796 -0.129577)" d="M378 -9Q295 -9 235.5 6.5Q176 22 126 62Q25 141 25 365Q25 459 52.5 529.0Q80 599 129 640Q225 720 378 720Q457 720 515.5 706.0Q574 692 626 655Q731 579 731 365Q731 173 636.0 82.0Q541 -9 378 -9ZM345.0 162.5Q357 148 378.0 148.0Q399 148 411.0 162.5Q423 177 431.0 224.5Q439 272 439.0 357.0Q439 442 431.0 488.0Q423 534 411.0 548.0Q399 562 378.0 562.0Q357 562 345.0 548.0Q333 534 325.0 488.0Q317 442 317.0 357.0Q317 272 325.0 224.5Q333 177 345.0 162.5Z"/><path transform="translate(202.3 178.0) rotate(-1.1) translate(-32.2 0) scale(0.098796 -0.129577)" d="M186 24V454H47Q36 454 28.0 482.0Q20 510 20.0 565.5Q20 621 32.0 665.5Q44 710 64 710H605Q620 710 625.5 682.0Q631 654 631.0 601.0Q631 548 620.0 501.0Q609 454 590 454H465V24Q465 13 403.5 6.5Q342 0 280.5 0.0Q219 0 202.5 5.5Q186 11 186 24Z"/><path transform="translate(270.1 177.1) rotate(-0.4) translate(-36.5 0) scale(0.098796 -0.129577)" d="M10 48Q10 72 99.0 354.5Q188 637 201 680Q206 693 281.5 701.5Q357 710 443.5 710.0Q530 710 539 680Q728 52 728.0 42.0Q728 32 716 22Q688 0 605 0Q428 0 424 42L417 107H321L316 51Q314 22 285.5 11.0Q257 0 183.0 0.0Q109 0 59.5 13.5Q10 27 10 48ZM396 297 381 477H359L342 297Z"/><path transform="translate(316.9 177.0) rotate(0.1) translate(-11.1 0) scale(0.098796 -0.129577)" d=""/><path transform="translate(362.1 177.2) rotate(0.5) translate(-34.8 0) scale(0.098796 -0.129577)" d="M343 0H124Q74 0 57.0 7.0Q40 14 40 29V672Q40 720 329 720Q495 720 558 688Q622 655 640 604Q650 574 650 534Q650 456 623.5 417.0Q597 378 566 373Q613 363 644.0 327.0Q675 291 675 205Q675 105 614 57Q561 15 452 4Q406 0 343 0ZM344 436Q395 436 395 504Q395 538 381.5 554.5Q368 571 351 571H319V436ZM319 149H344Q395 149 395 217Q395 251 381.5 267.5Q368 284 351 284H319Z"/><path transform="translate(423.0 178.1) rotate(1.1) translate(-26.9 0) scale(0.098796 -0.129577)" d="M124 0Q74 0 57.0 5.5Q40 11 40 24V646Q40 668 98.0 689.5Q156 711 228 711Q292 711 312 684Q319 674 319 664V221Q441 229 503 229Q524 229 524.0 162.5Q524 96 515.0 48.0Q506 0 491 0Z"/><path transform="translate(486.4 179.7) rotate(1.8) translate(-37.3 0) scale(0.098796 -0.129577)" d="M378 -9Q295 -9 235.5 6.5Q176 22 126 62Q25 141 25 365Q25 459 52.5 529.0Q80 599 129 640Q225 720 378 720Q457 720 515.5 706.0Q574 692 626 655Q731 579 731 365Q731 173 636.0 82.0Q541 -9 378 -9ZM345.0 162.5Q357 148 378.0 148.0Q399 148 411.0 162.5Q423 177 431.0 224.5Q439 272 439.0 357.0Q439 442 431.0 488.0Q423 534 411.0 548.0Q399 562 378.0 562.0Q357 562 345.0 548.0Q333 534 325.0 488.0Q317 442 317.0 357.0Q317 272 325.0 224.5Q333 177 345.0 162.5Z"/><path transform="translate(558.0 182.4) rotate(2.5) translate(-35.0 0) scale(0.098796 -0.129577)" d="M40 31V644Q40 670 96.5 690.0Q153 710 227 710Q288 710 306 686Q319 669 319 655V490H327Q327 495 357 573Q414 720 440 720Q489 720 578 691Q621 677 652.0 650.5Q683 624 683 592Q683 572 642.5 514.5Q602 457 520 361Q539 341 568.0 310.0Q597 279 645.5 217.5Q694 156 694.0 130.0Q694 104 647.0 69.5Q600 35 547.0 13.5Q494 -8 468 -8Q451 -8 421.5 43.5Q392 95 350 198L319 161V31Q319 18 257.5 10.0Q196 2 135.0 2.0Q74 2 57.0 9.0Q40 16 40 31Z"/></g>
+ <g id="kb-shine"><path d="M0 -27L8 -9 28 -7 13 7 17 26 0 16 -17 26 -13 7 -28 -7 -8 -9Z" stroke="#12376c" stroke-width="9" fill="#ff8f11" /><path d="M0 -27L8 -9 28 -7 13 7 17 21 0 12 -17 21 -13 7 -28 -7 -8 -9Z" fill="#ffda18"/><path d="M0 -23L-4 -5 -21 -6 -6 -8Z" fill="#fff7a1"/></g>
+</defs><use href="#kb-p" y="9" fill="#0a2a5c" stroke="#0a2a5c" stroke-width="298"/><use href="#kb-p" y="0" fill="#113972" stroke="#113972" stroke-width="280"/><use href="#kb-p" y="6" fill="#389ed9" stroke="#389ed9" stroke-width="44"/><use href="#kb-p" y="2" fill="#389ed9" stroke="#389ed9" stroke-width="32"/><use href="#kb-p" y="0" fill="url(#kb-ice)" stroke="url(#kb-ice)" stroke-width="10"/><use href="#kb-k" y="12" fill="#0a2a5c" stroke="#0a2a5c" stroke-width="244.35999999999999"/><use href="#kb-k" y="0" fill="#113972" stroke="#113972" stroke-width="229.6"/><use href="#kb-k" y="9" fill="#e47209" stroke="#e47209" stroke-width="44"/><use href="#kb-k" y="2" fill="#e47209" stroke="#e47209" stroke-width="32"/><use href="#kb-k" y="0" fill="url(#kb-gold)" stroke="url(#kb-gold)" stroke-width="10"/><use href="#kb-shine" transform="translate(57 62) rotate(-18) scale(.93)"/><use href="#kb-shine" transform="translate(564 62) rotate(17) scale(.93)"/>
+<g stroke="#8b211c" stroke-width="4"><path d="M99 220 34 221 49 242 33 266 105 262Z M521 220 586 221 571 242 587 266 515 262Z" fill="#da2b23"/>
+<path d="M80 249 105 262 105 232ZM540 249 515 262 515 232Z" fill="#991d20"/>
+<path d="M77 206Q310 197 543 206L540 250Q310 242 80 250Z" fill="url(#kb-banner)"/></g>
+<path d="M81 209Q310 201 539 209" fill="none" stroke="#ff9883" stroke-width="3"/>
+<text x="310" y="235" text-anchor="middle" fill="white" style="font-family:Fredoka,sans-serif;font-weight:700;font-size:25px;letter-spacing:.3px">Literasi &amp; Numerasi  •  Kelas 3–4 SD</text>
+</svg></h1>
+      <div class="kb-choose">
+        <h2>Pilih karaktermu</h2>
+        <div class="kb-char-row">
+          <button type="button" id="pick-alvarezy" class="kb-pick" aria-pressed="true"><span class="kb-face kb-boy"></span><b>Alvarezy</b><i><svg class="kb-icon kb-i-check" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path stroke-width="4" d="M4.5 12.5 10 18 20 6.5"/></svg></i></button>
+          <button type="button" id="pick-ameera" class="kb-pick" aria-pressed="false"><span class="kb-face kb-girl"></span><b>Ameera</b><i><svg class="kb-icon kb-i-check" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path stroke-width="4" d="M4.5 12.5 10 18 20 6.5"/></svg></i></button>
+        </div>
+        <button id="btn-play-start" type="button" disabled><svg class="kb-icon kb-i-play" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path stroke-linejoin="round" stroke-width="3" fill="currentColor" d="M5 4Q5 2 7 3L21 11Q23 12 21 13L7 21Q5 22 5 20Z"/></svg><span>Mulai Bermain</span></button>
+        <small id="kb-saved"></small>
+      </div>
+    </div>
+    <div id="kb-issue" class="hidden" role="alert"></div>
+  </div>
+
+  <!-- MODAL 2: Kuis Literasi & Numerasi -->
+  <div id="modal-quiz" class="absolute inset-0 z-40 bg-slate-900/70 backdrop-blur-sm hidden items-center justify-center p-2.5 sm:p-5">
+    <div class="animate-pop bg-white rounded-3xl max-w-xl w-full max-h-[92%] overflow-y-auto p-4 sm:p-6 shadow-2xl border-4 border-amber-400">
+      <!-- Header Pos -->
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <div class="flex items-center gap-2">
+          <span id="quiz-badge" class="font-display font-bold text-xs px-3 py-1 rounded-full bg-sky-100 text-sky-700">NUMERASI</span>
+          <span id="quiz-progress" class="font-display font-bold text-xs px-3 py-1 rounded-full bg-slate-100 text-slate-600">Soal 1 / 5</span>
+        </div>
+        <button id="btn-quiz-close" type="button" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-lg flex items-center justify-center border-0">✕</button>
+      </div>
+
+      <div id="kb-meter" class="kb-meter" aria-hidden="true"></div>
+      <!-- Dialog NPC -->
+      <div class="flex items-start gap-3 bg-amber-50 border-2 border-amber-200 rounded-2xl p-3 sm:p-3.5 mb-3 sm:mb-4">
+        <div id="quiz-npc-icon" class="text-3xl shrink-0">🧑‍🍳</div>
+        <div>
+          <div id="quiz-npc-name" class="font-display font-bold text-amber-800 text-sm">Bu Sari — Toko Roti</div>
+          <p id="quiz-npc-intro" class="text-slate-700 text-xs sm:text-sm leading-snug mb-0">Bantu Bu Sari menghitung pesanan roti hari ini ya!</p>
+        </div>
+      </div>
+
+      <!-- Kotak Bacaan (khusus literasi jika ada teks pendek) -->
+      <div id="quiz-passage-box" class="hidden bg-indigo-50 border-l-4 border-indigo-400 rounded-xl p-3 sm:p-3.5 mb-3 sm:mb-4 text-slate-800 text-xs sm:text-base leading-relaxed">
+      </div>
+
+      <!-- Pertanyaan -->
+      <h3 id="quiz-question" class="font-display text-base sm:text-xl font-bold text-slate-800 mb-3 sm:mb-4 leading-snug">
+        Pertanyaan muncul di sini...
+      </h3>
+
+      <!-- Pilihan Jawaban -->
+      <div id="quiz-options" class="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5 mb-3 sm:mb-4">
+      </div>
+
+      <!-- Umpan Balik Belajar -->
+      <div id="quiz-feedback" aria-live="polite" class="hidden rounded-2xl p-3 sm:p-3.5 mb-3 sm:mb-4 text-xs sm:text-base font-semibold"></div>
+
+      <!-- Tombol Lanjut Kuis -->
+      <div id="quiz-next-wrap" class="hidden">
+        <button id="btn-quiz-next" type="button" class="toy-btn w-full bg-gradient-to-b from-emerald-400 to-emerald-600 hover:from-emerald-300 hover:to-emerald-500 text-white font-display font-bold text-base sm:text-lg py-2.5 sm:py-3 rounded-2xl border-2 border-emerald-200">
+          Soal Berikutnya ➡️
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: Peta Kota Visual & Teleport Cepat -->
+  <div id="modal-map" class="absolute inset-0 z-40 bg-slate-900/70 backdrop-blur-sm hidden items-center justify-center p-2.5 sm:p-4">
+    <div class="animate-pop bg-white rounded-3xl max-w-xl w-full max-h-[92%] overflow-y-auto p-4 sm:p-6 shadow-2xl border-4 border-amber-400">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-display text-xl sm:text-2xl font-bold text-slate-800 mb-0">🗺️ Peta Kota Blok</h2>
+        <button id="btn-map-close" type="button" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-lg border-0">✕</button>
+      </div>
+      <!-- Peta Visual Interaktif -->
+      <div class="bg-sky-50 border-2 border-sky-200 rounded-2xl p-2 sm:p-2.5 mb-3 sm:mb-4 flex flex-col items-center">
+        <canvas id="big-map-canvas" width="460" height="300" class="w-full max-w-[460px] h-auto rounded-xl border-2 border-sky-300 bg-emerald-100"></canvas>
+        <div class="flex flex-wrap items-center justify-center gap-2.5 mt-2 text-[10px] sm:text-[11px] font-bold text-slate-600">
+          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-blue-600 inline-block"></span> Posisimu</span>
+          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-amber-400 inline-block"></span> Pos Belum Selesai</span>
+          <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> Pos Selesai</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rotate-45 bg-yellow-300 border border-amber-500 inline-block"></span> Bintang</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 bg-indigo-500 inline-block rounded-sm"></span> Bangunanmu</span>
+        </div>
+      </div>
+      <p class="text-slate-600 text-xs sm:text-sm mb-3">Pilih <strong>Pergi</strong> untuk menemui warga. Selesaikan 30 soal di 6 pos untuk meraih piala.</p>
+      <div id="map-list" class="space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: Bantuan -->
+  <div id="modal-help" class="absolute inset-0 z-40 bg-slate-900/70 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-4">
+    <div class="animate-pop bg-white rounded-3xl max-w-md w-full max-h-[92%] overflow-y-auto p-5 sm:p-6 shadow-2xl border-4 border-violet-400">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-display text-xl sm:text-2xl font-bold text-slate-800 mb-0">❓ Cara Bermain</h2>
+        <button id="btn-help-close" type="button" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-lg border-0">✕</button>
+      </div>
+      <ul class="space-y-2 text-slate-700 text-xs sm:text-sm mb-5">
+        <li>🏆 Selesaikan <b>5 soal di setiap pos</b> untuk mendapatkan piala. Gunakan panah penunjuk atau pilih <b>Pergi</b> di peta [M].</li>
+        <li>🏁 <b>Balap Cincin [G]</b> memberi 10 bintang saat finis pertama. Tekan ✕ atau Esc untuk kembali ke kota.</li>
+        <li>🖐️ Seret layar untuk memutar kamera.</li>
+        <li>🕹️ <strong>Bergerak:</strong> Pakai <b>WASD / Panah</b> atau <b>Joystick bulat</b> di layar HP/tablet.</li>
+        <li>⬆️ <strong>Lompat Ganda:</strong> Tekan <b>Spasi</b> / tombol <b>Lompat</b> (bisa lompat 2x di udara!).</li>
+        <li>⚡ <strong>Lari Turbo (Dash):</strong> Tekan <b>Shift</b> / tombol <b>Turbo</b> untuk melesat cepat dengan jejak kilau!</li>
+        <li>🔨 <strong>Bangun Objek Dunia:</strong> Klik <b>Bangun [B]</b>, pilih balok/pohon/lampu/kursi, lalu <b>Pasang [F]</b> (atau klik kanan). Balok bisa ditumpuk & dipanjat! Tekan <b>R</b> putar, <b>X</b> hapus.</li>
+        <li>☀️ <strong>Suasana Hari:</strong> Klik tombol <b>Siang/Senja/Malam/Hujan [T]</b> untuk mengganti langit & lampu kota.</li>
+        <li>💬 <strong>Misi Kuis:</strong> Dekati warga bertanda bintang, tekan <b>E</b> atau klik <b>Bicara</b>.</li>
+        <li>💾 Jika penyimpanan lokal diizinkan, kamu bisa melanjutkan kuis di browser ini.</li>
+        <li>⛶ <strong>Layar Penuh:</strong> Klik tombol <b>⛶</b> di kanan atas untuk memperluas tampilan di HP atau blog.</li>
+      </ul>
+      <button id="btn-help-ok" type="button" class="toy-btn w-full bg-violet-500 text-white font-display font-bold py-2.5 sm:py-3 rounded-2xl text-base sm:text-lg border-0">Mengerti!</button>
+      <button id="btn-restart" type="button" aria-pressed="false">Ulangi permainan dari awal</button>
+    </div>
+  </div>
+
+  <!-- MODAL 5: Kemenangan -->
+  <div id="modal-win" class="absolute inset-0 z-50 bg-slate-900/75 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-4">
+    <div class="animate-pop bg-white rounded-3xl max-w-md w-full max-h-[92%] overflow-y-auto p-5 sm:p-7 shadow-2xl border-4 border-yellow-400 text-center">
+      <div class="text-5xl sm:text-6xl mb-2 animate-float">🏆</div>
+      <h2 class="font-display text-2xl sm:text-3xl font-bold text-slate-800 mb-2">Hebat Sekali!</h2>
+      <p id="win-subtitle" class="text-slate-600 text-sm sm:text-base mb-4">
+        Kamu berhasil menaklukkan semua Pos Literasi & Numerasi di Kota Blok!
+      </p>
+      <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-3.5 mb-5 grid grid-cols-2 gap-3">
+        <div>
+          <div class="text-xs font-bold text-amber-600 uppercase">Total Bintang</div>
+          <div id="win-stars" class="font-display text-2xl sm:text-3xl font-bold text-slate-800">0</div>
+        </div>
+        <div>
+          <div class="text-xs font-bold text-emerald-600 uppercase">Pos Selesai</div>
+          <div class="font-display text-2xl sm:text-3xl font-bold text-emerald-600">6 / 6</div>
+        </div>
+      </div>
+      <div class="flex gap-2.5">
+        <button id="btn-win-explore" type="button" class="toy-btn flex-1 bg-sky-500 text-white font-display font-bold py-3 rounded-2xl border-0 text-sm sm:text-base">
+          Jalan-Jalan Lagi
+        </button>
+        <button id="btn-win-replay" type="button" class="toy-btn flex-1 bg-emerald-500 text-white font-display font-bold py-3 rounded-2xl border-0 text-sm sm:text-base">
+          Main Ulang 🔄
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOBI MULTIPLAYER ONLINE -->
+  <div id="kb-online-modal" class="kb-online-modal hidden" role="dialog" aria-modal="true" aria-labelledby="kb-online-title">
+    <div class="kb-online-card">
+      <div class="kb-online-heading">
+        <div>
+          <div class="kb-online-eyebrow">PETUALANGAN BERSAMA</div>
+          <h2 id="kb-online-title">🌐 Main Bareng Online</h2>
+          <p>Masuk ke ruang yang sama agar pemain dari perangkat berbeda dapat bertemu di Kota Blok.</p>
+        </div>
+        <button type="button" id="kb-online-close" class="kb-online-close" aria-label="Tutup">✕</button>
+      </div>
+      <label class="kb-online-label" for="kb-online-name">Nama pemain</label>
+      <input id="kb-online-name" class="kb-online-input" type="text" maxlength="24" value="Pemain" autocomplete="nickname" placeholder="Nama yang terlihat teman" />
+      <label class="kb-online-label" for="kb-online-room">Kode ruang</label>
+      <input id="kb-online-room" class="kb-online-input kb-online-room-input" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="Contoh: BLOK-7K2P" />
+      <div class="kb-online-actions">
+        <button type="button" id="kb-online-create" class="kb-online-create">＋ Buat Ruang</button>
+        <button type="button" id="kb-online-join" class="kb-online-join">Gabung Ruang</button>
+      </div>
+      <div id="kb-online-status" class="kb-online-status" role="status" aria-live="polite">Siapkan koneksi online untuk bermain bersama.</div>
+      <div id="kb-online-connected" class="kb-online-connected" hidden>
+        <div class="kb-online-roomline"><span>Ruang aktif</span><strong id="kb-online-room-name">—</strong><button type="button" id="kb-online-copy">Salin tautan</button><button type="button" id="kb-online-chat-open">💬 Buka Chat</button></div>
+        <div class="kb-online-roster-title">Pemain di ruang ini <b id="kb-online-roster-count">0</b></div>
+        <div id="kb-online-roster" class="kb-online-roster"><span>Menunggu pemain lain…</span></div>
+        <p class="kb-online-hint">Ruang ini maksimal <b>2 pemain</b>. Tutup panel, pilih karakter, lalu tekan <b>Mulai Bermain</b>. Bagikan tautan kepada satu teman.</p>
+      </div>
+      <div class="kb-online-foot">Posisi, karakter, chat teks, dan chat suara disediakan untuk dua pemain. Mikrofon harus diaktifkan manual oleh masing-masing pemain. Misi, skor, serta bangunan tetap tersimpan masing-masing di perangkat.</div>
+    </div>
+  </div>
+
+  <!-- CHAT REALTIME ANTAR PEMAIN DALAM RUANG YANG SAMA -->
+  <button id="kb-chat-toggle" class="kb-chat-toggle" type="button" hidden aria-label="Buka chat pemain">
+    <span aria-hidden="true">💬</span><span>Chat</span><b id="kb-chat-unread" hidden>0</b>
+  </button>
+  <section id="kb-chat-panel" class="kb-chat-panel" role="dialog" aria-modal="false" aria-labelledby="kb-chat-title" hidden>
+    <header class="kb-chat-header">
+      <div class="kb-chat-heading">
+        <strong id="kb-chat-title">💬 Chat Kota Blok</strong>
+        <span id="kb-chat-room-label">Belum terhubung</span>
+      </div>
+      <button id="kb-chat-close" type="button" class="kb-chat-close" aria-label="Tutup chat">✕</button>
+    </header>
+    <div id="kb-chat-status" class="kb-chat-status" role="status" aria-live="polite">Hubungkan ke ruang online untuk mulai mengobrol.</div>
+    <div class="kb-voice-box" aria-label="Pengaturan chat suara">
+      <div class="kb-voice-title-row">
+        <strong>🎙️ Chat Suara</strong>
+        <span id="kb-voice-status" role="status" aria-live="polite">Mikrofon mati. Aktifkan saat siap.</span>
+      </div>
+      <div class="kb-voice-actions">
+        <button id="kb-voice-start" type="button" class="kb-voice-start" disabled>🎙️ Aktifkan Suara</button>
+        <button id="kb-voice-mute" type="button" disabled>🔇 Mute Mikrofon</button>
+        <button id="kb-voice-speaker" type="button" disabled>🔊 Speaker Aktif</button>
+        <button id="kb-voice-end" type="button" disabled>⏹ Akhiri Suara</button>
+      </div>
+      <audio id="kb-voice-remote" autoplay playsinline></audio>
+      <p class="kb-voice-note">Kedua pemain harus menekan Aktifkan Suara. Mikrofon tidak menyala otomatis.</p>
+    </div>
+    <div id="kb-chat-messages" class="kb-chat-messages" aria-live="polite" aria-relevant="additions text">
+      <div class="kb-chat-empty">💬 Belum ada pesan. Sapa temanmu!</div>
+    </div>
+    <form id="kb-chat-form" class="kb-chat-form">
+      <input id="kb-chat-input" type="text" maxlength="280" autocomplete="off" placeholder="Tulis pesan..." aria-label="Tulis pesan chat" />
+      <button id="kb-chat-send" type="submit">Kirim ➤</button>
+    </form>
+    <p class="kb-chat-safety">Jangan bagikan alamat rumah, nomor telepon, kata sandi, atau informasi pribadi.</p>
+  </section>
+  <!-- PANEL LOGIN ADMIN & EDITOR MATERI -->
+  <section id="kb-admin-modal" class="kb-admin-modal" role="dialog" aria-modal="true" aria-labelledby="kb-admin-title" hidden>
+    <div class="kb-admin-card">
+      <header class="kb-admin-header">
+        <div>
+          <div class="kb-admin-eyebrow">PENGELOLAAN MATERI</div>
+          <h2 id="kb-admin-title">🛠️ Admin Kota Blok</h2>
+          <p>Kelola nama keenam pos, 30 soal, pilihan jawaban, dan pembahasan.</p>
+        </div>
+        <button id="kb-admin-close" type="button" class="kb-admin-close" aria-label="Tutup">✕</button>
+      </header>
+      <div id="kb-admin-login-view">
+        <div class="kb-admin-info">Masuk menggunakan akun admin yang dibuat di Firebase Authentication. Pemain biasa tidak dapat mengubah materi.</div>
+        <form id="kb-admin-login-form" class="kb-admin-login-form">
+          <label for="kb-admin-email">Email admin</label>
+          <input id="kb-admin-email" type="email" autocomplete="username" required placeholder="admin@sekolah.id" />
+          <label for="kb-admin-password">Password</label>
+          <input id="kb-admin-password" type="password" autocomplete="current-password" required placeholder="Password admin" />
+          <button id="kb-admin-login-button" type="submit">Masuk sebagai Admin</button>
+        </form>
+      </div>
+      <div id="kb-admin-editor-view" hidden>
+        <div class="kb-admin-toolbar">
+          <span>Login: <b id="kb-admin-user-label">Admin</b></span>
+          <button id="kb-admin-logout" type="button">Keluar</button>
+        </div>
+        <label class="kb-admin-field-label" for="kb-admin-station">Pilih pos yang akan diedit</label>
+        <select id="kb-admin-station" class="kb-admin-control"></select>
+        <div class="kb-admin-section-title">Nama dan informasi pos</div>
+        <div class="kb-admin-grid">
+          <div><label class="kb-admin-field-label" for="kb-admin-station-title">Nama pos (judul)</label><input id="kb-admin-station-title" class="kb-admin-control" maxlength="80" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-npc-name">Nama warga / NPC</label><input id="kb-admin-npc-name" class="kb-admin-control" maxlength="50" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-npc-icon">Ikon NPC (emoji)</label><input id="kb-admin-npc-icon" class="kb-admin-control" maxlength="8" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-category">Kategori</label><input id="kb-admin-category" class="kb-admin-control" maxlength="40" placeholder="LITERASI / NUMERASI" /></div>
+        </div>
+        <label class="kb-admin-field-label" for="kb-admin-intro">Kalimat pengantar pos</label>
+        <textarea id="kb-admin-intro" class="kb-admin-control" rows="2" maxlength="240"></textarea>
+        <div class="kb-admin-section-title">Soal dan pembahasan</div>
+        <label class="kb-admin-field-label" for="kb-admin-question-index">Pilih nomor soal</label>
+        <select id="kb-admin-question-index" class="kb-admin-control"></select>
+        <div id="kb-admin-question-counter" class="kb-admin-counter">Soal 1 dari 5</div>
+        <label class="kb-admin-field-label" for="kb-admin-passage">Teks bacaan (opsional)</label>
+        <textarea id="kb-admin-passage" class="kb-admin-control" rows="3" maxlength="2000" placeholder="Kosongkan jika tidak membutuhkan teks bacaan."></textarea>
+        <label class="kb-admin-field-label" for="kb-admin-question">Pertanyaan</label>
+        <textarea id="kb-admin-question" class="kb-admin-control" rows="3" maxlength="2000" required></textarea>
+        <div class="kb-admin-options-grid">
+          <div><label class="kb-admin-field-label" for="kb-admin-option-A">Pilihan A</label><input id="kb-admin-option-A" class="kb-admin-control" maxlength="300" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-option-B">Pilihan B</label><input id="kb-admin-option-B" class="kb-admin-control" maxlength="300" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-option-C">Pilihan C</label><input id="kb-admin-option-C" class="kb-admin-control" maxlength="300" /></div>
+          <div><label class="kb-admin-field-label" for="kb-admin-option-D">Pilihan D</label><input id="kb-admin-option-D" class="kb-admin-control" maxlength="300" /></div>
+        </div>
+        <label class="kb-admin-field-label" for="kb-admin-answer">Jawaban yang benar</label>
+        <select id="kb-admin-answer" class="kb-admin-control">
+          <option value="0">A</option><option value="1">B</option><option value="2">C</option><option value="3">D</option>
+        </select>
+        <label class="kb-admin-field-label" for="kb-admin-explain">Pembahasan / penjelasan jawaban</label>
+        <textarea id="kb-admin-explain" class="kb-admin-control" rows="4" maxlength="2000" required></textarea>
+        <div class="kb-admin-actions">
+          <button id="kb-admin-save" type="button">💾 Simpan Semua Perubahan</button>
+          <button id="kb-admin-reload" type="button">Muat Ulang Game</button>
+        </div>
+        <p class="kb-admin-help">Pilih pos dan nomor soal untuk mengedit bagian lain. Setiap pos tetap memiliki 5 soal dan setiap soal memiliki 4 pilihan jawaban.</p>
+      </div>
+      <div id="kb-admin-status" class="kb-admin-status" role="status" aria-live="polite">Masuk sebagai admin untuk mulai mengedit materi.</div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
