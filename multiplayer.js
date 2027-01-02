@@ -45,6 +45,9 @@
     constructor(options) {
       options = options || {};
       this.room = cleanRoom(options.room);
+      this.isClass = this.room.startsWith('kelas-');
+      this.maxPlayers = this.isClass ? 30 : 4;
+      this.slots = this.isClass ? Array.from({length:30},(_,i)=>'slot'+(i+1)) : ROOM_SLOTS;
       this.features = new Set();
       this.serverOffset = 0;
       this.callEpoch = 0;
@@ -166,12 +169,12 @@
         this.playerId = user.uid;
 
         this.database = this.firebaseApp.database();
-        this.roomRef = this.database.ref('rooms/' + this.room);
+        this.roomRef = this.database.ref((this.isClass ? 'classRooms/' : 'rooms/') + this.room);
         this.playersRef = this.roomRef.child('players');
         this.myRef = this.playersRef.child(this.playerId);
         this.membersRef = this.roomRef.child('members');
-        this.voicePresenceRef = this.roomRef.child('voicePresence');
-        this.voiceCallsRef = this.roomRef.child('voiceMesh');
+        this.voicePresenceRef = this.isClass ? null : this.roomRef.child('voicePresence');
+        this.voiceCallsRef = this.isClass ? null : this.roomRef.child('voiceMesh');
         this.messagesRef = this.roomRef.child('messages');
         this.connectionRef = this.database.ref('.info/connected');
         this.clockRef = this.database.ref('.info/serverTimeOffset');
@@ -236,9 +239,17 @@
 
     async _claimRoomSlot() {
       const existing = (await this.membersRef.once('value')).val() || {};
-      this.memberSlot = ROOM_SLOTS.find(k=>existing[k]===this.playerId) || this.memberSlot;
-      const preferred = this.memberSlot && ROOM_SLOTS.includes(this.memberSlot) ? [this.memberSlot] : [];
-      const order = preferred.concat(ROOM_SLOTS.filter((slot) => !preferred.includes(slot)));
+      this.memberSlot = this.slots.find(k=>existing[k]===this.playerId) || this.memberSlot;
+      const preferred = this.memberSlot && this.slots.includes(this.memberSlot) ? [this.memberSlot] : [];
+      const open=this.slots.filter(slot=>!preferred.includes(slot)&&!existing[slot]);
+      if(this.isClass){
+        const first=open[0]==='slot1'?1:0;
+        for(let i=open.length-1;i>first;i--){
+          const j=first+Math.floor(Math.random()*(i-first+1));
+          [open[i],open[j]]=[open[j],open[i]];
+        }
+      }
+      const order=preferred.concat(open);
       for (const slot of order) {
         const ref = this.membersRef.child(slot);
         const result = await ref.transaction((current) => {
@@ -258,7 +269,7 @@
           return slot;
         }
       }
-      throw new Error('Ruang penuh. Maksimal 4 pemain dapat berada dalam satu ruang. Buat ruang baru atau gunakan kode ruang lain.');
+      throw new Error('Ruang penuh. Maksimal '+this.maxPlayers+' pemain dapat berada dalam satu ruang. Buat ruang baru atau gunakan kode ruang lain.');
     }
 
     async _registerPresence() {
@@ -273,20 +284,23 @@
 
         if (!this.playersHandler) {
           this.playersHandler = (snapshot) => {
-            const previous = this.lastPlayers || {};
-            this.lastPlayers = snapshot.val() || {};
-            if (Object.keys(previous).sort().join('|') !== Object.keys(this.lastPlayers).sort().join('|')) {
-              this.features.forEach(entry => entry.refresh());
+            if(this.isClass){
+              this.pendingPlayers=snapshot;
+              if(!this.flushTimer)this.flushTimer=global.setTimeout(()=>{
+                this.flushTimer=null;
+                if(this.stopping||!this.serverConnected)return;
+                this._deliverPlayers(this.pendingPlayers);
+              },65);
+              return;
             }
-            this.emit('players', { room: this.room, players: this.lastPlayers });
-            this._syncVoiceState();
+            this._deliverPlayers(snapshot);
           };
           this.playersRef.on('value', this.playersHandler, (error) => {
             this.emit('error', { message: 'Tidak dapat membaca ruang: ' + (error.message || 'akses ditolak') });
           });
         }
         this._attachChatListener();
-        this._attachVoicePresenceListener();
+        if (!this.isClass) this._attachVoicePresenceListener();
         if (this.voiceEnabled) {
           await this.voicePresenceRef.child(this.playerId).onDisconnect().remove();
           await this.voicePresenceRef.child(this.playerId).set(true);
@@ -391,6 +405,7 @@
     }
 
     async enableVoice() {
+      if (this.isClass) throw new Error('Mode Kelas hanya mendukung chat teks.');
       if (this.voiceEnabled && this.localStream && this.localStream.getAudioTracks().some((track) => track.readyState === 'live')) return true;
       if (!this.connected || !this.serverConnected) throw new Error('Masuk ke ruang online terlebih dahulu sebelum mengaktifkan suara.');
       if (!global.navigator || !global.navigator.mediaDevices || !global.navigator.mediaDevices.getUserMedia) {
@@ -572,6 +587,7 @@
     }
 
     _syncVoiceState() {
+      if(this.isClass)return;
       if (!this.pair) return this._syncGroup();
       if (!this.connected || !this.voiceEnabled || this.stopping) {
         this._emitVoiceState();
@@ -933,7 +949,7 @@
       const handler = snap => { records = snap.val() || {}; deliver(); };
       const entry = {
         start: () => ref.on('value', handler, () => this.emit('error', {
-          message: 'Gagal membaca ' + safeFeature + '. Periksa Rules rooms/$roomId/features.'
+          message: 'Gagal membaca ' + safeFeature + '. Periksa Rules '+(this.isClass?'classRooms':'rooms')+'/$roomId/features.'
         })),
         stop: () => { ref.off('value', handler); records = null; },
         refresh: deliver
@@ -972,7 +988,8 @@
     publishState(state) {
       if (!state || typeof state !== 'object') return false;
       const now = Date.now();
-      if (now - this.lastPublishAt < PUBLISH_INTERVAL_MS) return false;
+      const previous=this.lastState;
+      if (now - this.lastPublishAt < (this.isClass?200:PUBLISH_INTERVAL_MS)) return false;
       this.lastPublishAt = now;
       this.lastState = {
         name: cleanName(state.name || this.playerName),
@@ -984,7 +1001,17 @@
         updatedAt: now
       };
       if (this.connected && this.serverConnected && this.myRef) {
-        this.myRef.update(this.lastState).catch((error) => {
+        let delta=this.lastState;
+        if(this.isClass){
+          delta={updatedAt:now};
+          for(const key of ['x','y','z','rotationY'])this.lastState[key]=Number(this.lastState[key].toFixed(2));
+          for(const key of Object.keys(this.lastState)){
+            if(!previous?.updatedAt || previous[key]!==this.lastState[key])delta[key]=this.lastState[key];
+          }
+          if(Object.keys(delta).length===1)return true;
+        }
+        this.myRef.update(delta).catch((error) => {
+          if(this.isClass && this.lastState.updatedAt===now)this.lastState.updatedAt=0;
           this.emit('error', { message: 'Gagal mengirim posisi pemain: ' + (error.message || 'koneksi terputus') });
         });
       }
@@ -1021,7 +1048,19 @@
       return this;
     }
 
+    _deliverPlayers(snapshot) {
+      const previous = this.lastPlayers || {};
+      this.lastPlayers = snapshot.val() || {};
+      if (Object.keys(previous).sort().join('|') !== Object.keys(this.lastPlayers).sort().join('|')) {
+        this.features.forEach(entry => entry.refresh());
+      }
+      this.emit('players', { room: this.room, players: this.lastPlayers });
+      this._syncVoiceState();
+    }
+
     _pauseRoom() {
+      if(this.flushTimer)global.clearTimeout(this.flushTimer);
+      this.flushTimer=this.pendingPlayers=null;
       this.features.forEach(entry => entry.stop());
       if (this.playersHandler) this.playersRef.off('value', this.playersHandler);
       if (this.messagesHandler) this.messagesQuery.off('value', this.messagesHandler);

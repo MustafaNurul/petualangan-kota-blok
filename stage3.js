@@ -360,7 +360,7 @@
         <section class="kb-s3-profile" id="kb-s3-profile"></section>
         <div class="kb-s3-status" id="kb-s3-status" role="status" aria-live="polite">Memuat data…</div>
         <main id="kb-s3-content" class="kb-s3-content"></main>
-        <footer class="kb-s3-footer"><span>👤 Level, XP, dan koin adalah milik pribadi.</span><span>👥 Maksimal 4 pemain per ruang.</span></footer>
+        <footer class="kb-s3-footer"><span>👤 Level, XP, dan koin adalah milik pribadi.</span><span>👥 Teman hingga 4 • Kelas hingga 30.</span></footer>
       </div>`;
     root.appendChild(panel);
     $('kb-stage3-open')?.addEventListener('click', openPanel);

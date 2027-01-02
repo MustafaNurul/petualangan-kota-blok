@@ -1304,7 +1304,14 @@
     // =========================================================================
     // 5. VARIABEL GLOBAL GAME & STATE
     // =========================================================================
-    const WORLD_HALF = 49;
+    const WORLD_HALF = 94;
+    const districts=[
+      ['🏙️','Kawasan Menara',-68,-65],['🍊','Kebun Jeruk',0,-65],
+      ['🎪','Pasar Pelangi',-68,0],['⚽','Lapangan Hijau',-68,65],
+      ['🏘️','Kampung Pesisir',0,65]
+    ];
+    const roads=[[-68,0,6,178],[-19,-65,134,6],[-19,65,134,6],
+      [0,-59,6,56],[0,59,6,56],[-59,0,56,6]];
     const GRID = 1.6;
     const MAX_PLACED = 120;
     const STORAGE_KEY = 'kota_blok_world_v2';
@@ -1483,7 +1490,9 @@
           remote.target.set(x, y, z);
           remote.targetRotation = rotationY;
         }
-        dressFriend(id,remote);
+        if(!onlineClient.isClass || remote.lastLook!==remote.avatar){
+          dressFriend(id,remote);remote.lastLook=remote.avatar;
+        }
       });
       Array.from(remotePlayers.keys()).forEach(id => { if (!activeIds.has(id)) removeRemotePlayer(id); });
       updateOnlineRoster(records || {});
@@ -1496,9 +1505,12 @@
       const badgeCount = document.getElementById('kb-online-count');
       if (!roster) return;
       const list = Object.entries(records || {}).map(([id, p]) => ({ id, name: String((p && p.name) || 'Pemain').slice(0, 24), characterId: p && p.characterId }));
-      if (count) count.textContent = String(list.length) + '/4';
-      if (badgeCount) badgeCount.textContent = String(list.length) + '/4';
+      if (count) count.textContent = list.length+'/'+(onlineClient?.maxPlayers||4);
+      if (badgeCount) badgeCount.textContent = list.length+'/'+(onlineClient?.maxPlayers||4);
       if (badge) badge.hidden = !onlineClient;
+      const signature=JSON.stringify([onlineClient?.playerId,list]);
+      if(roster._signature===signature)return;
+      roster._signature=signature;
       roster.replaceChildren();
       if (!list.length) {
         const empty = document.createElement('span'); empty.textContent = 'Menunggu pemain lain…'; roster.appendChild(empty);
@@ -1515,6 +1527,13 @@
     function updateRemoteAvatars(dt) {
       remotePlayers.forEach(remote => {
         const avatar=remote.avatar, pos=avatar.group.position;
+        if(onlineClient?.isClass && player?.group){
+          const distance=player.group.position.distanceToSquared(remote.target);
+          const show=distance<48*48 && window.CityPlay?.mode!=='penalty';
+          remote.label.visible=show&&distance<16*16;
+          if(window.CityPlay?.mode!=='car')avatar.group.visible=show;
+          if(!show && window.CityPlay?.mode!=='car'){pos.copy(remote.target);return}
+        }
         const moving=Math.min(1,Math.hypot(pos.x-remote.target.x,pos.z-remote.target.z)*1.7);
         remote.stride=(remote.stride||0)+moving*dt*13;
         const swing=Math.sin(remote.stride)*moving*.69;
@@ -1765,6 +1784,20 @@
         row.appendChild(goBtn);
         list.appendChild(row);
       });
+      const group=createEl('div','grid gap-2');
+      group.appendChild(createEl('h3','font-display font-bold text-slate-800','Jelajahi kawasan baru'));
+      for(const [icon,title,x,z] of districts){
+        const btn=createEl('button','toy-btn bg-sky-500 text-white font-bold p-3 rounded-xl',icon+' '+title+' • Pergi');
+        btn.type='button';
+        btn.onclick=()=>{
+          const spot=meetingSpot(x,z);
+          if(!spot){showToast('Lokasi penuh. Pilih tempat lain.');return}
+          if(buildState.active)toggleBuildMode(false);
+          closeModal('modal-map');arrive(...spot,0);SFX.teleport();
+        };
+        group.appendChild(btn);
+      }
+      list.prepend(group);
     }
 
     // =========================================================================
@@ -1941,9 +1974,93 @@
         for(let k=0;k<3;k++)block(bx,by-.13-k*.192,bz,.59-.185*k,.20,.053,c,yaw);
       }
     }
+    function buildDistricts(){
+      const white='#fff9e5',ink='#24395b',colors=['#ff694f','#15aaa1','#7255ce','#ffaa32'];
+      const solid=(x,z,w,d)=>{colliders.push({x,z,rx:w/2,rz:d/2});softSpots.push([x,z,w*2,d*2])};
+      for(const [x,z,w,d] of roads){
+        block(x,.016,z,w,.032,d,'#57667c');
+        const along=w>d;
+        for(let i=2;i<Math.max(w,d)-1;i+=5){
+          const X=along?x-w/2+i:x,Z=along?z:z-d/2+i;
+          block(X,.038,Z,along?2:.15,.01,along?.15:2,'#ffdd85');
+        }
+        for(const side of [-1,1])block(x+(along?0:side*3.6),.02,z+(along?side*3.6:0),along?w:1.2,.04,along?1.2:d,'#e2daca');
+      }
+      for(let i=-90;i<=90;i+=4){
+        for(const x of [-94,49])if(x<0||Math.abs(i)>3){
+          block(x,.68,i,.18,.21,4,white);block(x,.53,i-2,.32,1.06,.32,'#a66636');
+        }
+        if(i<50)for(const z of [-94,94]){
+          block(i,.68,z,4,.21,.18,white);block(i-2,.53,z,.32,1.06,.32,'#a66636');
+        }
+      }
+      // Commercial district with stepped roofs and glazed facades.
+      for(let i=0;i<8;i++){
+        const x=[-86,-76,-59,-48][i%4],z=i<4?-79:-54,n=3+(i*3)%5,h=n*2.45;
+        solid(x,z,8,8);block(x,h/2,z,8,h,8,'#354e77');
+        for(let j=0;j<n;j++){
+          block(x,j*2.45+.24,z,8.34,.42,8.34,white);
+          for(const side of [-1,1])for(let k=-3;k<=3;k+=2){
+            const glass=(k+i+j)%4===0?'#ffe290':'#65cbe0';
+            block(x+k,j*2.45+1.42,z+side*4,1.6,1.64,.06,glass);
+            block(x+side*4,j*2.45+1.42,z+k,.06,1.64,1.6,glass);
+          }
+        }
+        block(x,h,z,8.5,.55,8.5,colors[i%4]);block(x,h+.7,z,4,1,3,ink);
+        block(x,1.4,z+(i<4?4:-4),2.5,2.8,.22,ink);
+      }
+      for(let i=0;i<7;i++)for(const z of [-87,-77,-54]){
+        const x=-33+i*11+(i>=3?10:0);
+        block(x,1.3,z,.74,2.6,.74,'#884426');solid(x,z,.8,.8);
+        block(x,3,z,4.2,2.4,3.8,i%2?'#569828':'#7ab637');
+        block(x,4.4,z,3,1.2,2.6,'#9ace47');
+        for(let j=0;j<8;j++)block(x+(j%4-1.5)*1.07,2.65+(j%3)*.45,z+(j<4?1.92:-1.92),.43,.46,.46,'#ff9017');
+      }
+      // Canopied market stalls
+      for(const x of [-78,-58])for(let j=0;j<8;j++){
+        const z=(j-3.5)*10;
+        solid(x,z,5,3);block(x,.62,z,5,1.24,3,'#ba6c35');
+        for(const k of [-2,2])block(x+k,2,z,.2,3,.2,ink);
+        for(let i=-4;i<=4;i++){
+          block(x+i*.64,3.56,z,.64,.42,4.3,i%2?white:colors[j%4]);
+          for(let l=-1;l<=1;l++)block(x+i*.5,1.45,z+l*.8,.45,.42,.57,colors[(i+8+j)%4]);
+        }
+      }
+      for(const z of [-30,-10,10,30])bunting(-78,z,-58,z,4.9);
+      // Mini pitch west of the southern avenue
+      for(let j=0;j<12;j++)block(-82,.026,50+j*2.7,15,.045,2.7,j%2?'#32af65':'#46bf71');
+      for(const x of [-89,-75])block(x,.06,65,.15,.02,30,white);
+      for(const z of [50,65,80]){
+        block(-82,.06,z,14,.02,.18,white);
+        if(z!==65){
+          for(const x of [-85,-79])block(x,1.32,z,.22,2.64,.24,white);
+          block(-82,2.68,z,6.2,.25,.25,white);
+        }
+      }
+      for(let j=0;j<24;j++){
+        const a=j*Math.PI/12;
+        block(-82+3*Math.sin(a),.064,65+3*Math.cos(a),.81,.02,.17,white,a);
+      }
+      for(const z of [54,78])for(let j=0;j<6;j++){
+        const x=-39+j*13+(j>=3?6:0),side=z<65?1:-1,c=colors[(j+(side+1))%4];
+        solid(x,z,8,6);block(x,2,z,8,4,6,'#ffefcf');
+        for(let i=0;i<4;i++)block(x,4.2+i*.53,z,9.2,.58,7.4-1.76*i,c);
+        block(x,1.35,z+side*3,1.75,2.7,.16,'#975135');
+        for(const k of [-2.6,2.6]){
+          block(x+k,2,z+3*side,2.1,2.1,.25,c);
+          block(x+k,2,z+3.15*side,1.7,1.7,.11,'#69dcec');
+          block(x+k,2,z+3.23*side,.12,1.7,.09,white);
+        }
+      }
+      for(const z of [-65,65])for(let x=-86;x<46;x+=10){
+        if(Math.abs(x+68)<5||Math.abs(x)<5)continue;
+        block(x,2,z+4,.19,4,.19,ink);block(x,4,z+4,.76,.8,.76,'#fff299');
+        block(x,4.55,z+4,1,.3,1,ink);
+      }
+    }
     function garden(){
       for(let i=0;i<38;i++){
-        const a=i*2.4,r=74+dice()*39,x=r*Math.sin(a),z=r*Math.cos(a),h=7+dice()*17;
+        const a=i*2.4,r=156+dice()*28,x=r*Math.sin(a),z=r*Math.cos(a),h=7+dice()*17;
         for(let j=0;j<4;j++){
           const w=10+dice()*9;
           const xx=x+j*4,zz=z+j*3,bh=h*(.6+dice()*.6);
@@ -1974,13 +2091,6 @@
           }
           colliders.push({x,z,rx:1.8,rz:.78});
         }
-        for(let j=0;j<24;j++){
-          const p=-46+j*4;
-          for(const i of [-1,1]){
-            if(Math.abs(p)>4)block(49.42*side,.84,p, .16,.2,4.1,'#efd7b2');
-            block(p,1.02,49.42*side,4.1,.2,.16,'#f7dbac');
-          }
-        }
         for(let j=0;j<5;j++){
           block(-2+j,.045,31*side,.63,.017,3.95,'#fffbef');
           block(31*side,.045,-2+j,3.95,.017,.63,'#fffbef');
@@ -2005,6 +2115,7 @@
         block(1.98*Math.cos(a),.69,1.98*Math.sin(a),.53,.18,.558,'#ffedd2',-a);
       }
       for(let j=0;j<15;j++)block(50.5+j*.795,.222,0,.777,.12,4.58,j%2?'#c17c3d':'#aa6231');
+      buildDistricts();
       paintBlocks();
       const waterMat=new THREE.MeshBasicMaterial({color:0x78eaff,transparent:true,opacity:.78,depthWrite:false});
       for(let i=0;i<9;i++){
@@ -2545,7 +2656,7 @@
     function buildGroundAndPaths() {
       // Laut luas beranimasi di sekitar pulau
       waterTex = CodeTex.makeWaterTexture();
-      const waterGeo = new THREE.PlaneGeometry(300, 300, 20, 20);
+      const waterGeo = new THREE.PlaneGeometry(440, 440, 20, 20);
       waterGeo.rotateX(-Math.PI / 2);
       waterMesh = new THREE.Mesh(
         waterGeo,
@@ -2556,29 +2667,32 @@
 
       // Lapisan pasir pantai sekeliling pulau
       const sand = new THREE.Mesh(
-        new THREE.BoxGeometry(110, 1.8, 110),
+        new THREE.BoxGeometry(155, 1.8, 200),
         new THREE.MeshStandardMaterial({ color: '#fde68a', roughness: 0.88 })
       );
+      sand.position.x = -22.5;
       sand.position.y = -1.35;
       sand.receiveShadow = true;
       scene.add(sand);
 
-      // Pulau rumput utama yang jauh lebih luas (102 x 102) + bump stud
+      // Pulau rumput utama yang jauh lebih luas (147 x 192) + bump stud
       const grassTex = CodeTex.makeGrassTexture();
-      grassTex.repeat.set(34, 34);
+      grassTex.repeat.set(49, 64);
       const ground = new THREE.Mesh(
-        new THREE.BoxGeometry(102, 2, 102),
+        new THREE.BoxGeometry(147, 2, 192),
         new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.91 })
       );
+      ground.position.x = -22.5;
       ground.position.y = -1;
       ground.receiveShadow = true;
       scene.add(ground);
 
       // Tebing batu & tanah cokelat di tepi pulau
       const cliff = new THREE.Mesh(
-        new THREE.BoxGeometry(104, 4.5, 104),
+        new THREE.BoxGeometry(149, 4.5, 194),
         new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.92 })
       );
+      cliff.position.x = -22.5;
       cliff.position.y = -4.0;
       scene.add(cliff);
 
@@ -2997,19 +3111,6 @@
         scene.add(bg);
       });
 
-      // Pagar keliling pulau luas (±49.5) dengan celah dermaga timur
-      const fenceMat = new THREE.MeshStandardMaterial({ color: '#fef3c7', roughness: 0.65 });
-      for (let i = -48; i <= 48; i += 6) {
-        const posts = [[-49.5, i], [i, -49.5], [i, 49.5]];
-        if (Math.abs(i) > 3) posts.push([49.5, i]); // buka jalan ke dermaga timur
-        posts.forEach(([fx, fz]) => {
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.5, 0.45), fenceMat);
-          post.position.set(fx, 0.75, fz);
-          post.castShadow = true;
-          scene.add(post);
-        });
-      }
-
       // Lampu jalan kota (alun-alun + sepanjang jalan lingkar)
       [
         [-5.6, -5.6], [5.6, -5.6], [-5.6, 5.6], [5.6, 5.6],
@@ -3271,7 +3372,7 @@
     }
 
     function isPlacementValid(gx, gy, gz, def) {
-      if (Math.abs(gx) > WORLD_HALF - 1.5 || Math.abs(gz) > WORLD_HALF - 1.5) return false;
+      if (gx > 47.5 || gx < -WORLD_HALF + 1.5 || Math.abs(gz) > WORLD_HALF - 1.5) return false;
       if (gy > 14) return false;
       // Hindari menumpuk ke dalam rumah / air mancur / pohon kota
       for (let i = 0; i < colliders.length; i++) {
@@ -3504,10 +3605,10 @@
     // 7. LOGIKA GERAKAN, DASH, LOMPAT GANDA, TABRAKAN, KAMERA, & ANIMASI
     // =========================================================================
     function clampWorldPos(nx, nz) {
-      const onDock = (Math.abs(nz)<=2.1||player.group.position.x>47.95)&&nx>=WORLD_HALF-2;
-      const maxX = onDock ? 60.5 : WORLD_HALF - 1.2;
+      const onDock = (Math.abs(nz)<=2.1||player.group.position.x>48)&&nx>=47;
+      const maxX = onDock ? 60.5 : 47.8;
       const minX = -WORLD_HALF + 1.2;
-      const maxZ = onDock && nx > WORLD_HALF - 1.0 ? 2.0 : WORLD_HALF - 1.2;
+      const maxZ = onDock && nx > 47.8 ? 2.0 : WORLD_HALF - 1.2;
       const minZ = -maxZ;
       return {
         x: THREE.MathUtils.clamp(nx, minX, maxX),
@@ -3916,19 +4017,21 @@
       const ctx = canvas.getContext('2d');
       const w = canvas.width;
       const h = canvas.height;
-      const mapRange = 63;
+      const mapRange = 101;
 
-      const toX = wx => ((wx + mapRange) / (mapRange * 2)) * w;
+      const toX = wx => ((wx + 16 + mapRange) / (mapRange * 2)) * w;
       const toY = wz => ((wz + mapRange) / (mapRange * 2)) * h;
 
       // Laut & pasir pantai
       ctx.fillStyle = '#38bdf8';
       ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = '#fde68a';
-      ctx.fillRect(toX(-53), toY(-53), toX(53) - toX(-53), toY(53) - toY(-53));
+      ctx.fillRect(toX(-100), toY(-100), toX(55)-toX(-100), toY(100)-toY(-100));
       // Pulau rumput utama
       ctx.fillStyle = '#9ad567';
-      ctx.fillRect(toX(-50), toY(-50), toX(50) - toX(-50), toY(50) - toY(-50));
+      ctx.fillRect(toX(-96), toY(-96), toX(51)-toX(-96), toY(96)-toY(-96));
+      ctx.fillStyle='#596981';
+      for(const [x,z,dx,dz] of roads)ctx.fillRect(toX(x-dx/2),toY(z-dz/2),dx*w/202,dz*h/202);
 
       // Jalan lingkar aspal (±31)
       ctx.strokeStyle = '#475569';
@@ -3959,7 +4062,7 @@
         if(sw<6){
           ctx.fillStyle='#48a353';ctx.beginPath();ctx.arc(toX(x),toY(z),showLabels?5:2.8,0,Math.PI*2);ctx.fill();
         }else{
-          ctx.fillStyle='#b86140';ctx.fillRect(toX(x)-sw*w/440,toY(z)-sd*h/440,sw*w/220,sd*h/220);
+          ctx.fillStyle='#b86140';ctx.fillRect(toX(x)-sw*w/808,toY(z)-sd*h/808,sw*w/404,sd*h/404);
         }
       });
       // Objek buatan pemain
@@ -4015,6 +4118,15 @@
         }
       });
 
+      ctx.save();
+      ctx.textAlign='center';
+      for(const [icon,title,x,z] of districts){
+        ctx.fillStyle='#13457a';ctx.beginPath();ctx.arc(toX(x),toY(z),showLabels?11:3,0,Math.PI*2);ctx.fill();
+        if(showLabels){ctx.font='15px sans-serif';ctx.fillText(icon,toX(x),toY(z)+5)}
+      }
+      ctx.fillStyle='#7c22cf';
+      remotePlayers.forEach(({target:t})=>{if(t.y<18){ctx.beginPath();ctx.arc(toX(t.x),toY(t.z),showLabels?4:2,0,Math.PI*2);ctx.fill()}});
+      ctx.restore();
       // Penanda Pemain (Alvarezy / Ameera) + arah hadap
       const px = toX(player.group.position.x);
       const py = toY(player.group.position.z);
@@ -4493,7 +4605,7 @@
       const entries=Object.entries(ringRaceRemoteProgress||{}).map(([uid,packet])=>({uid,data:packet&&packet.data}))
         .filter(item=>item.uid!==onlineClient.playerId&&item.data&&item.data.sessionId===race.sessionId&&roomNow()-(Number(item.data.updatedAt)||0)<30000);
       if(!entries.length){node.textContent='Teman: menunggu';node.hidden=false;return;}
-      node.textContent=entries.map(({data:d})=>String(d.name||'Teman').slice(0,9)+' '+(d.status==='finished'?'✓':d.status==='cancelled'?'–':Math.min(12,Number(d.progress)||0)+'/12')).join(' • ');
+      node.textContent=entries.sort((a,b)=>b.data.progress-a.data.progress).slice(0,3).map(({data:d})=>String(d.name||'Teman').slice(0,9)+' '+(d.status==='finished'?'✓':d.status==='cancelled'?'–':Math.min(12,Number(d.progress)||0)+'/12')).join(' • ');
       node.hidden=false;
     }
     function publishRingRaceProgress(status, force){
@@ -4647,7 +4759,19 @@
       const txt=title+' · '+Math.round(Math.hypot(x-p.x,z-p.z))+' m';
       if($('hud-nearest').textContent!==txt)$('hud-nearest').textContent=txt;
     }
+    function meetingSpot(x,z){
+      const start=onlineClient?.isClass?Math.max(0,Number(onlineClient.memberSlot?.slice(4)||1)-1):0;
+      for(let i=0;i<49;i++){
+        const n=(start+i)%49;
+        const X=x+((n%7+3)%7-3)*1.32,Z=z+((Math.floor(n/7)+3)%7-3)*1.32;
+        if(!hitsCollider(X,Z))return [X,Z];
+      }
+    }
     function spawnHome(){
+      if(onlineClient?.isClass){
+        const spot=meetingSpot(0,9);
+        if(spot){arrive(...spot,.18);return}
+      }
       for(const [x,z] of [[-3.3,8.7],[3,9],[0,9],[0,6.2],[0,13.4]]){
         if(!hitsCollider(x,z)){arrive(x,z,.18);return}
       }
@@ -5217,12 +5341,12 @@
         onlineStatus.classList.toggle('is-success', kind === 'success');
       }
 
-      function makeRoomCode() {
+      function makeRoomCode(isClass=false) {
         const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
         const bytes = new Uint8Array(6);
         if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(bytes);
         else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
-        let code = 'BLOK-';
+        let code = isClass?'KELAS-':'BLOK-';
         for (let i = 0; i < 6; i++) code += alphabet[bytes[i] % alphabet.length];
         return code;
       }
@@ -5231,14 +5355,14 @@
       async function connectOnlineRoom(roomCode) {
         if(joiningRoom)return;
         joiningRoom=true;
-        const controls=['kb-online-join','kb-online-create','kb-return'].map($);
+        const controls=['kb-online-join','kb-online-create','kb-create-class','kb-return'].map($);
         controls.forEach(b=>b.disabled=true);
         try { await joinOnline(roomCode); }
         finally {joiningRoom=false;controls.forEach(b=>b.disabled=false)}
       }
       async function joinOnline(roomCode) {
         const cleanRoom = String(roomCode || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
-        if (!cleanRoom) { setOnlineStatus('Masukkan kode ruang terlebih dahulu.', 'error'); return; }
+        if (!cleanRoom || cleanRoom==='KELAS-') { setOnlineStatus('Masukkan kode ruang terlebih dahulu.', 'error'); return; }
         if (!window.KotaBlokMultiplayer) {
           setOnlineStatus('Modul multiplayer belum termuat. Periksa koneksi internet dan muat ulang halaman.', 'error'); return;
         }
@@ -5270,6 +5394,7 @@
           characterId: gameState.characterId
         });
         onlineClient = client;
+        document.querySelector('.kb-voice-box').hidden=client.isClass;
         client.on('players', detail => refreshRemotePlayers(detail.players));
         client.on('chat:messages', detail => renderChatMessages(detail.messages));
         client.on('voice:state', detail => updateVoiceControls(detail));
@@ -5337,6 +5462,7 @@
             get playerId() { return client.playerId; },
             get playerName() { return client.playerName; },
             get slot() { return client.memberSlot; },
+            get maxPlayers(){return client.maxPlayers;},
             now: () => Date.now() + client.serverOffset,
             get connected() { return !!client.connected; },
             publishFeature: (feature, data) => client.publishFeature(feature, data),
@@ -5416,7 +5542,7 @@
           document.getElementById('kb-online-room-name').textContent = cleanRoom;
           onlineConnected.hidden = false;
           setChatAvailability(true);
-          setOnlineStatus('Kamu pemain '+client.memberSlot.slice(-1)+' dari maksimal 4. Pemain 1 memulai aktivitas.', 'success');
+          setOnlineStatus((client.isClass?'Mode Kelas • Teks saja':'Mode Teman • Suara & teks')+' • Pemain '+client.memberSlot.slice(4)+' dari '+client.maxPlayers+'. Pemain 1 memulai aktivitas.', 'success');
           updateVoiceControls({ enabled: false, muted: false, speakerEnabled: true, message: 'Mikrofon mati. Semua pemain dapat mengaktifkannya sendiri.' });
           if (gameState.started) publishOnlineState(true);
         } catch (error) {
@@ -5427,6 +5553,10 @@
         }
       }
 
+      $('kb-create-class').addEventListener('click',()=>{
+        onlineRoomInput.value=makeRoomCode(true);
+        connectOnlineRoom(onlineRoomInput.value);
+      });
       document.getElementById('kb-online-create').addEventListener('click', () => {
         const code = makeRoomCode();
         onlineRoomInput.value = code;

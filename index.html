@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#87CEEB" />
   <title>Petualangan Kota Blok — Literasi &amp; Numerasi Kelas 3-4 SD</title>
-  <link rel="stylesheet" href="style.css?v=6.3" />
+  <link rel="stylesheet" href="style.css?v=7.0" />
   <!-- Firebase Realtime Database untuk multiplayer online -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
@@ -13,12 +13,12 @@
   <script src="firebase-config.js" defer></script>
   <script src="rtc-config.js" defer></script>
   <script src="admin.js" defer></script>
-  <script src="multiplayer.js?v=6.3" defer></script>
-  <script src="room-ui.js?v=6.3" defer></script>
-  <script src="game.js?v=6.3" defer></script>
-  <script src="stage2.js?v=6.3" defer></script>
-  <script src="stage3.js?v=6.3" defer></script>
-  <script src="stage4.js?v=6.3" defer></script>
+  <script src="multiplayer.js?v=7.0" defer></script>
+  <script src="room-ui.js?v=7.0" defer></script>
+  <script src="game.js?v=7.0" defer></script>
+  <script src="stage2.js?v=7.0" defer></script>
+  <script src="stage3.js?v=7.0" defer></script>
+  <script src="stage4.js?v=7.0" defer></script>
 </head>
 <body style="margin:0;padding:0;">
   <div id="kb-app-root" class="kb-standalone kb-prestart">
@@ -241,10 +241,11 @@
         <canvas id="big-map-canvas" width="460" height="300" class="w-full max-w-[460px] h-auto rounded-xl border-2 border-sky-300 bg-emerald-100"></canvas>
         <div class="flex flex-wrap items-center justify-center gap-2.5 mt-2 text-[10px] sm:text-[11px] font-bold text-slate-600">
           <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-blue-600 inline-block"></span> Posisimu</span>
+          <span class="flex items-center gap-1"><span style="background:#7c22cf;width:10px;height:10px;border-radius:50%"></span> Teman</span>
           <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-amber-400 inline-block"></span> Pos Belum Selesai</span>
           <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> Pos Selesai</span>
           <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rotate-45 bg-yellow-300 border border-amber-500 inline-block"></span> Bintang</span>
-          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 bg-indigo-500 inline-block rounded-sm"></span> Bangunanmu</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 bg-indigo-500 inline-block rounded-sm"></span> Bangunan</span>
         </div>
       </div>
       <p class="text-slate-600 text-xs sm:text-sm mb-3">Pilih <strong>Pergi</strong> untuk menemui warga. Selesaikan 30 soal di 6 pos untuk meraih piala.</p>
@@ -313,27 +314,28 @@
         <div>
           <div class="kb-online-eyebrow">PETUALANGAN BERSAMA</div>
           <h2 id="kb-online-title">🌐 Main Bareng Online</h2>
-          <p>Masuk ke ruang yang sama agar pemain dari perangkat berbeda dapat bertemu di Kota Blok.</p>
+          <p>Buat ruang dengan memilih mode atau gabung memakai kode.</p>
         </div>
         <button type="button" id="kb-online-close" class="kb-online-close" aria-label="Tutup">✕</button>
       </div>
       <button type="button" id="kb-return" hidden></button>
       <label class="kb-online-label" for="kb-online-name">Nama pemain</label>
       <input id="kb-online-name" class="kb-online-input" type="text" maxlength="24" value="Pemain" autocomplete="nickname" placeholder="Nama yang terlihat teman" />
-      <label class="kb-online-label" for="kb-online-room">Kode BLOK dari teman</label>
-      <input id="kb-online-room" class="kb-online-input kb-online-room-input" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="Contoh: BLOK-7K2P" />
-      <div class="kb-online-actions">
-        <button type="button" id="kb-online-create" class="kb-online-create">＋ Buat Ruang</button>
-        <button type="button" id="kb-online-join" class="kb-online-join">Gabung Ruang</button>
+      <div class="kb-online-actions kb-modes">
+        <button type="button" id="kb-online-create" class="kb-online-create">🎙️ Mode Teman<small>4 pemain • suara &amp; teks</small></button>
+        <button type="button" id="kb-create-class">🏫 Mode Kelas<small>30 pemain • teks saja</small></button>
       </div>
+      <label class="kb-online-label" for="kb-online-room">Atau masukkan kode dari teman</label>
+      <input id="kb-online-room" class="kb-online-input kb-online-room-input" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="BLOK-… atau KELAS-…" />
+      <div class="kb-online-actions"><button type="button" id="kb-online-join" class="kb-online-join">Gabung dengan kode</button></div>
       <div id="kb-online-status" class="kb-online-status" role="status" aria-live="polite">Siapkan koneksi online untuk bermain bersama.</div>
       <div id="kb-online-connected" class="kb-online-connected" hidden>
-        <div class="kb-online-roomline"><span>Kode BLOK</span><strong id="kb-online-room-name">—</strong><button type="button" id="kb-online-copy">Salin tautan</button><button type="button" id="kb-online-chat-open">💬 Buka Chat</button></div>
+        <div class="kb-online-roomline"><span>Kode ruang</span><strong id="kb-online-room-name">—</strong><button type="button" id="kb-online-copy">Salin tautan</button><button type="button" id="kb-online-chat-open">💬 Buka Chat</button></div>
         <div class="kb-online-roster-title">Pemain di ruang ini <b id="kb-online-roster-count">0</b></div>
         <div id="kb-online-roster" class="kb-online-roster"><span>Menunggu pemain lain…</span></div>
-        <p class="kb-online-hint">Ruang ini maksimal <b>4 pemain</b>. Tutup panel, pilih karakter, lalu tekan <b>Mulai Bermain</b>. Bagikan tautan kepada tiga teman.</p>
+        <p class="kb-online-hint">Tutup panel, pilih karakter, lalu tekan <b>Mulai Bermain</b>. Buka chat untuk menyalin kode ruang.</p>
       </div>
-      <div class="kb-online-foot">Posisi, karakter, chat teks, dan chat suara disediakan untuk empat pemain. Mikrofon harus diaktifkan manual oleh masing-masing pemain. Misi, skor, serta bangunan tetap tersimpan masing-masing di perangkat.</div>
+      <div class="kb-online-foot">Pilih mode untuk membuat ruang baru. Saat bergabung, mode mengikuti kode. Mikrofon hanya tersedia di Mode Teman dan perlu diaktifkan sendiri.</div>
     </div>
   </div>
 

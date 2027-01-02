@@ -1281,3 +1281,12 @@ THE SOFTWARE.
  #kb-app-root #kb-action-pad{gap:3px}
  #kb-app-root #joystick-zone{width:72px;height:72px}
 }
+
+#kb-app-root .kb-online-actions.kb-modes{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#kb-app-root .kb-modes button{height:auto;min-height:67px;padding:10px 3px;line-height:1.25;white-space:normal}
+#kb-app-root .kb-modes small{display:block;margin-top:5px;font-size:12px}
+#kb-app-root #kb-create-class{background:linear-gradient(#168879,#086056)}
+#kb-app-root #kb-online-join{grid-column:1/-1}
+#kb-app-root #kb-online-roster{max-height:146px;overflow:auto}
+.kb-voice-box[hidden]{display:none!important}
+#city-results{max-height:22vh;overflow:auto;overflow-wrap:anywhere}

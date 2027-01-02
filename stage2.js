@@ -6,7 +6,7 @@ const root=$('kb-app-root'), now=()=>E.roomNow(), Y=19, TAU=2*Math.PI;
 const modes={
  car:['🏎️','Balap Mobil','Satu putaran • 12 gerbang','Gas W, rem S, belok A/D. Lompat untuk turbo.',110],
  parkour:['🏃','Parkour Atap','8 lompatan • checkpoint','Lari ke depan dan lompat dari tepi pijakan.',100],
- soccer:['⚽','Sepak Bola','1–4 pemain • 90 detik','Dekati bola lalu tekan Lompat untuk menendang.',90],
+ soccer:['⚽','Sepak Bola','Tim biru vs merah • 90 detik','Dekati bola lalu tekan Lompat untuk menendang.',90],
  penalty:['🥅','Adu Penalti','5 tendangan • kiper bergerak','Geser bidikan kiri atau kanan, lalu tekan Lompat.',70],
  'festival-tap':['⭐','Buru Bintang','12 bintang • 45 detik','Berlari melewati bintang emas.',45],
  'festival-quiz':['🔢','Kuis Gerbang','5 soal hitung','Masuki gerbang jawaban yang benar.',75],
@@ -48,7 +48,7 @@ function showScores(){
  const list=Object.values(board).map(p=>p.data).filter(d=>d?.id===latest);
  list.sort((a,b)=>b.score-a.score||a.time-b.time);
  const text=list.map(d=>clean(d.name)+' '+d.score+(d.done?' ✓ '+Number(d.time).toFixed(1)+' dtk':'')).join('  •  ');
- $('city-score').textContent=text;
+ $('city-score').textContent=list.length>4?list.slice(0,3).map(d=>clean(d.name)+' '+d.score).join(' • '):text;
  $('city-results').textContent=text||'Pilih arena untuk mulai. Gunakan joystick atau tombol arah.';
 }
 function start(mode){
@@ -56,7 +56,7 @@ function start(mode){
  if(bridge && (!bridge.connected||bridge.slot!=='slot1')){
    $('city-info').textContent='Tunggu pemain slot 1 memulai aktivitas.';return;
  }
- const roster=bridge?[uid(),...Object.keys(E.client.lastPlayers).filter(k=>k!==uid()).sort()].slice(0,4):[uid()];
+ const roster=bridge?[uid(),...Object.keys(E.client.lastPlayers).filter(k=>k!==uid()).sort()].slice(0,bridge.maxPlayers||4):[uid()];
  const data={mode,roster,id:now().toString(36)+'-'+Math.random().toString(36).slice(2,8),at:now()+4500};
  enter(data);
  if(bridge)send('session',data).then(ok=>{if(!ok&&run?.id===data.id){leave(false);E.showToast('Gagal memulai. Periksa Rules features.')}});
@@ -72,7 +72,7 @@ window.addEventListener('kb:stage2-room-connected',ev=>{
  watch('session',records=>{
    for(const [id,packet] of Object.entries(records)){
      const d=packet?.data;
-     if(!d||typeof d.id!=="string"||d.id.length<6||!Object.hasOwn(modes,d.mode)||!Array.isArray(d.roster)||d.roster.length>4||!d.roster.includes(uid())||d.roster[0]!==id||id===uid()||latest===d.id||!Number.isFinite(d.at)||Math.abs(now()-d.at)>6000)continue;
+     if(!d||typeof d.id!=="string"||d.id.length<6||!Object.hasOwn(modes,d.mode)||!Array.isArray(d.roster)||d.roster.length>(bridge.maxPlayers||4)||!d.roster.includes(uid())||d.roster[0]!==id||id===uid()||latest===d.id||!Number.isFinite(d.at)||Math.abs(now()-d.at)>6000)continue;
      if(E.ready&&!run)enter(d);
    }
  });
@@ -282,8 +282,9 @@ function enter(data){
  const r=run={...data,index:data.roster.indexOf(uid()),before:p.position.clone(),yaw:E.yaw,rot:p.rotation.y,
    group:new T.Group(),progress:0,score:0,time:0,vel:0,boost:0,vy:0,ground:true,lock:0,last:0,cars:[],tiles:[],goals:[0,0],kicks:{}};
  E.scene.add(r.group);E.restore();E.yaw=0;
- const lane=(r.index-(r.roster.length-1)/2)*1.6;
- p.position.set(lane,Y,8);p.rotation.y=Math.PI;
+ const columns=Math.min(5,r.roster.length),row=Math.floor(r.index/columns);
+ const lane=(r.index%columns-(columns-1)/2)*1.55;
+ p.position.set(lane,Y,8+row*1.35);p.rotation.y=Math.PI;
  if(r.mode==='car'){
    const road=mesh(new T.RingGeometry(18,28,96), '#344458',0,-.02,0);road.rotation.x=-Math.PI/2;
    for(let i=0;i<48;i++){
@@ -300,15 +301,16 @@ function enter(data){
      const beam=box(23*Math.cos(a),4,23*Math.sin(a),10,.45,.4,'#60a5fa');beam.rotation.y=-a;r.tiles.push(beam);
      label(String(i),23*Math.cos(a),4.9,23*Math.sin(a));
    }
-   p.position.set(23+lane,Y,0);r.angle=Math.PI;r.arc=0;r.speed=0;
-   r.cars=r.roster.map((id,i)=>{const car=E.createToyCar(hues[i],0,0);r.group.add(car.group);return car});
+   const offset=-row*.14;
+   p.position.set((23+lane)*Math.cos(offset),Y,-(23+lane)*Math.sin(offset));r.angle=Math.PI+offset;r.arc=0;r.speed=0;
+   r.cars=r.roster.map((id,i)=>{const car=E.createToyCar(hues[i%4],0,0);r.group.add(car.group);return car});
  }else if(r.mode==='parkour'){
    for(let i=0;i<=8;i++){
      const x=[0,0,1.8,-.5,-2,0,2,0,0][i],z=23-i*5.7,h=(i%3)*.34;
      const tile=box(x,h-.42,z,i===0?9:4.6,.84,3.8,i===8?'#16b881':hues[i%4]);
      tile.userData={x,z,h};r.tiles.push(tile);if(i)label(String(i),x+1.65,h+1.45,z);
    }
-   p.position.z=23;
+   p.position.z=23+row*.48-Math.floor((r.roster.length-1)/columns)*.24;
  }else{
    for(let i=0;i<12;i++)box(0,-.22,-16.5+3*i,24,.44,3,i%2?'#209870':'#25aa79');
    for(const side of [-1,1]){
@@ -326,7 +328,8 @@ function enter(data){
      const arms=box(0,0,0,2.6,.36,.4,'#ef4444');
      r.keeper.add(head,arms);head.position.set(0,1.1,0);arms.position.set(0,.45,0);
    }else if(r.mode==='soccer'){
-     p.position.set((Math.floor(r.index/2)*6-3),Y,r.index%2?-8:8);
+     const mate=Math.floor(r.index/2),width=Math.min(5,Math.ceil(r.roster.length/2));
+     p.position.set((mate%width-(width-1)/2)*4,Y,(r.index%2?-1:1)*(6+Math.floor(mate/width)*3.5));
      box(0,.025,0,24,.04,.1,'#ffffff');
      const circle=mesh(new T.RingGeometry(3.9,4,40),'white',0,.05,0);circle.rotation.x=-Math.PI/2;
      for(const side of [-1,1]){
@@ -371,6 +374,8 @@ function quiz(){
 }
 function report(done){
  const r=run;r.last=now();
+ if(!done&&bridge?.maxPlayers===30&&r.prevScore===r.score)return;
+ r.prevScore=r.score;
  const data={id:r.id,name:name(),score:r.score,progress:r.progress,time:r.time,done};
  board[uid()]={data};showScores();send('scores',data);
 }
@@ -549,7 +554,7 @@ function tick(dt){
  $('city-title').textContent=spec[1]+' • '+(t<0?'Mulai '+Math.ceil(-t):Math.max(0,Math.ceil(limit-t))+' dtk');
  $('city-tip').textContent=hint;
  if(finish||t>=limit)leave(true);
- else if(now()-r.last>600)report(false);
+ else if(now()-r.last>(bridge?.maxPlayers===30?1400:600))report(false);
 }
-window.CityPlay={get menuOpen(){return !panel.hidden},closeMenu(){panel.hidden=true},get active(){return !!run},tick,action,leave};
+window.CityPlay={get mode(){return run?.mode},get menuOpen(){return !panel.hidden},closeMenu(){panel.hidden=true},get active(){return !!run},tick,action,leave};
 })();
