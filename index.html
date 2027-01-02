@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#87CEEB" />
   <title>Petualangan Kota Blok — Literasi &amp; Numerasi Kelas 3-4 SD</title>
-  <link rel="stylesheet" href="style.css?v=6.1" />
+  <link rel="stylesheet" href="style.css?v=6.2" />
   <!-- Firebase Realtime Database untuk multiplayer online -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
@@ -13,11 +13,12 @@
   <script src="firebase-config.js" defer></script>
   <script src="rtc-config.js" defer></script>
   <script src="admin.js" defer></script>
-  <script src="multiplayer.js?v=6.1" defer></script>
-  <script src="game.js?v=6.1" defer></script>
-  <script src="stage2.js?v=6.1" defer></script>
-  <script src="stage3.js?v=6.1" defer></script>
-  <script src="stage4.js?v=6.1" defer></script>
+  <script src="multiplayer.js?v=6.2" defer></script>
+  <script src="room-ui.js?v=6.2" defer></script>
+  <script src="game.js?v=6.2" defer></script>
+  <script src="stage2.js?v=6.2" defer></script>
+  <script src="stage3.js?v=6.2" defer></script>
+  <script src="stage4.js?v=6.2" defer></script>
 </head>
 <body style="margin:0;padding:0;">
   <div id="kb-app-root" class="kb-standalone kb-prestart">
@@ -296,9 +297,10 @@
         </div>
         <button type="button" id="kb-online-close" class="kb-online-close" aria-label="Tutup">✕</button>
       </div>
+      <button type="button" id="kb-return" hidden></button>
       <label class="kb-online-label" for="kb-online-name">Nama pemain</label>
       <input id="kb-online-name" class="kb-online-input" type="text" maxlength="24" value="Pemain" autocomplete="nickname" placeholder="Nama yang terlihat teman" />
-      <label class="kb-online-label" for="kb-online-room">Kode ruang</label>
+      <label class="kb-online-label" for="kb-online-room">Kode BLOK dari teman</label>
       <input id="kb-online-room" class="kb-online-input kb-online-room-input" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" placeholder="Contoh: BLOK-7K2P" />
       <div class="kb-online-actions">
         <button type="button" id="kb-online-create" class="kb-online-create">＋ Buat Ruang</button>
@@ -306,7 +308,7 @@
       </div>
       <div id="kb-online-status" class="kb-online-status" role="status" aria-live="polite">Siapkan koneksi online untuk bermain bersama.</div>
       <div id="kb-online-connected" class="kb-online-connected" hidden>
-        <div class="kb-online-roomline"><span>Ruang aktif</span><strong id="kb-online-room-name">—</strong><button type="button" id="kb-online-copy">Salin tautan</button><button type="button" id="kb-online-chat-open">💬 Buka Chat</button></div>
+        <div class="kb-online-roomline"><span>Kode BLOK</span><strong id="kb-online-room-name">—</strong><button type="button" id="kb-copy-code">Salin kode</button><button type="button" id="kb-online-copy">Salin tautan</button><button type="button" id="kb-online-chat-open">💬 Buka Chat</button></div>
         <div class="kb-online-roster-title">Pemain di ruang ini <b id="kb-online-roster-count">0</b></div>
         <div id="kb-online-roster" class="kb-online-roster"><span>Menunggu pemain lain…</span></div>
         <p class="kb-online-hint">Ruang ini maksimal <b>4 pemain</b>. Tutup panel, pilih karakter, lalu tekan <b>Mulai Bermain</b>. Bagikan tautan kepada tiga teman.</p>
@@ -316,15 +318,20 @@
   </div>
 
   <!-- CHAT REALTIME ANTAR PEMAIN DALAM RUANG YANG SAMA -->
+  <button type="button" id="kb-room-retry" hidden>Hubungkan lagi</button>
+  <div id="kb-dock" hidden>
+    <button id="kb-dock-room" type="button" title="Salin kode BLOK"><span>⧉ Salin kode</span><b id="kb-code"></b></button>
   <button id="kb-chat-toggle" class="kb-chat-toggle" type="button" hidden aria-label="Buka chat pemain">
     <span aria-hidden="true">💬</span><span>Chat</span><b id="kb-chat-unread" hidden>0</b>
   </button>
+  </div>
   <section id="kb-chat-panel" class="kb-chat-panel" role="dialog" aria-modal="false" aria-labelledby="kb-chat-title" hidden>
     <header class="kb-chat-header">
       <div class="kb-chat-heading">
-        <strong id="kb-chat-title">💬 Chat Kota Blok</strong>
-        <span id="kb-chat-room-label">Belum terhubung</span>
+        <strong id="kb-chat-title">⠿ Geser chat</strong>
+        <button type="button" id="kb-chat-room-label" title="Salin kode BLOK">Belum terhubung</button>
       </div>
+      <button type="button" id="kb-room-tools" title="Lobi dan tautan" aria-label="Buka lobi">Ruang</button>
       <button id="kb-chat-close" type="button" class="kb-chat-close" aria-label="Tutup chat">✕</button>
     </header>
     <div id="kb-chat-status" class="kb-chat-status" role="status" aria-live="polite">Hubungkan ke ruang online untuk mulai mengobrol.</div>

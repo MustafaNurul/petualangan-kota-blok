@@ -1499,6 +1499,16 @@
 
     function updateRemoteAvatars(dt) {
       remotePlayers.forEach(remote => {
+        const avatar=remote.avatar, pos=avatar.group.position;
+        const moving=Math.min(1,Math.hypot(pos.x-remote.target.x,pos.z-remote.target.z)*1.7);
+        remote.stride=(remote.stride||0)+moving*dt*13;
+        const swing=Math.sin(remote.stride)*moving*.69;
+        const jumping=remote.target.y-pos.y>.26;
+        avatar.parts.leftLegPivot.rotation.x=jumping?-.73:swing;
+        avatar.parts.rightLegPivot.rotation.x=jumping?.49:-swing;
+        avatar.parts.leftArmPivot.rotation.x=jumping?-1.45:-swing*.82;
+        avatar.parts.rightArmPivot.rotation.x=jumping?.65:swing*.82;
+        avatar.parts.headGroup.position.y=1.79+moving*Math.abs(Math.sin(remote.stride))*.08;
         remote.avatar.group.position.lerp(remote.target, 1 - Math.exp(-dt * 12));
         let diff = remote.targetRotation - remote.avatar.group.rotation.y;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -4281,6 +4291,7 @@
       });
     }
     function shortcut(e){
+      if(e.target.closest?.('input,textarea,[contenteditable="true"]') || !$('kb-online-modal').classList.contains('hidden'))return false;
       if(window.CityPlay?.menuOpen || document.getElementById('kb-stage3-modal')?.hidden===false){
         if(e.code==='Escape')window.CityPlay?.closeMenu();
         return false;
@@ -4709,6 +4720,7 @@
         );
         showToast('Ikuti panah ke pos. Seret layar untuk melihat sekeliling.');
         publishOnlineState(true);
+
       });
 
       // Lobi multiplayer lintas perangkat (Firebase Realtime Database).
@@ -4770,14 +4782,15 @@
         chatUnreadCount = 0;
         updateChatUnread();
         chatMessages.scrollTop = chatMessages.scrollHeight;
-        window.setTimeout(() => chatInput.focus(), 80);
+        quietControls();
+        if(window.matchMedia('(pointer:fine)').matches) window.setTimeout(() => {if(chatPanelOpen)chatInput.focus({preventScroll:true})},80);
       }
 
       function setChatAvailability(available) {
         if (available) {
           chatToggle.hidden = chatPanelOpen;
           chatSendButton.disabled = false;
-          document.getElementById('kb-chat-room-label').textContent = 'Ruang ' + (onlineClient ? onlineClient.getRoomCode() : 'online');
+          document.getElementById('kb-chat-room-label').textContent = '⧉ ' + (onlineClient ? onlineClient.getRoomCode() : 'online');
           setChatStatus('Terhubung. Pesan terlihat oleh pemain di ruang ini.');
         } else {
           chatToggle.hidden = true;
@@ -5065,7 +5078,11 @@
       document.getElementById('kb-online-close').addEventListener('click', closeOnline);
       onlineModal.addEventListener('pointerdown', e => { if (e.target === onlineModal) closeOnline(); });
       const roomFromUrl = new URLSearchParams(location.search).get('room');
-      if (roomFromUrl) onlineRoomInput.value = roomFromUrl.toUpperCase();
+      const roomUI = window.setupBlockRoom({root:appRoot,openOnline,closeOnline,closeChatPanel,
+        connect:code=>connectOnlineRoom(code),roomFromUrl,quietControls});
+      chatInput.addEventListener('focus',quietControls);
+      onlineModal.addEventListener('keydown',e=>{if(e.key==='Escape')closeOnline()});
+      chatPanel.addEventListener('keydown',e=>{if(e.key==='Escape')closeChatPanel()});
 
       function setOnlineStatus(message, kind) {
         onlineStatus.textContent = message;
@@ -5083,11 +5100,26 @@
         return code;
       }
 
+      let joiningRoom=false;
       async function connectOnlineRoom(roomCode) {
+        if(joiningRoom)return;
+        joiningRoom=true;
+        const controls=['kb-online-join','kb-online-create','kb-return'].map($);
+        controls.forEach(b=>b.disabled=true);
+        try { await joinOnline(roomCode); }
+        finally {joiningRoom=false;controls.forEach(b=>b.disabled=false)}
+      }
+      async function joinOnline(roomCode) {
         const cleanRoom = String(roomCode || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16);
         if (!cleanRoom) { setOnlineStatus('Masukkan kode ruang terlebih dahulu.', 'error'); return; }
         if (!window.KotaBlokMultiplayer) {
           setOnlineStatus('Modul multiplayer belum termuat. Periksa koneksi internet dan muat ulang halaman.', 'error'); return;
+        }
+        if(onlineClient?.connected && onlineClient.getRoomCode()===cleanRoom){
+          setOnlineStatus('Sudah di '+cleanRoom+'. Tutup lobi untuk bermain.', 'success');return;
+        }
+        if(window.CityPlay?.active || race.active){
+          setOnlineStatus('Keluar dari arena sebelum berpindah ruang.', 'error');return;
         }
         const rawName = (onlineNameInput.value || '').trim().slice(0, 24);
         const chosenName = rawName || getPlayerChar().name;
@@ -5145,11 +5177,12 @@
         });
         client.on('chat:error', detail => { const message = detail.message || 'Chat tidak dapat dimuat. Periksa Rules Firebase.'; setChatStatus(message, 'error'); setOnlineStatus(message, 'error'); });
         client.on('connected', detail => { if (detail && detail.reconnected) {
+          roomUI.recovered();
           savePlacedObjects();
           window.dispatchEvent(new Event('kb:room-resumed'));
           onlineConnected.hidden = false; setChatAvailability(true); setOnlineStatus('Koneksi pulih. Kamu kembali ke ruang ' + cleanRoom + '.', 'success'); updateVoiceControls({ enabled: !!client.voiceEnabled, muted: !!client.voiceMuted, speakerEnabled: client.voiceSpeakerEnabled, message: 'Koneksi pulih. Tekan Aktifkan Suara untuk menyalakan mikrofon kembali.' }); } });
         client.on('error', detail => setOnlineStatus(detail.message || 'Koneksi multiplayer bermasalah.', 'error'));
-        client.on('connection:lost', () => { setOnlineStatus('Koneksi internet terputus. Mencoba menyambung kembali…', 'error'); setChatStatus('Koneksi terputus. Chat akan aktif kembali setelah tersambung.', 'error'); chatSendButton.disabled = true; resetVoiceControls('Koneksi terputus. Suara akan perlu disambungkan ulang.', 'error'); });
+        client.on('connection:lost', () => { roomUI.lost(); setOnlineStatus('Koneksi internet terputus. Mencoba menyambung kembali…', 'error'); setChatStatus('Koneksi terputus. Chat akan aktif kembali setelah tersambung.', 'error'); chatSendButton.disabled = true; resetVoiceControls('Koneksi terputus. Suara akan perlu disambungkan ulang.', 'error'); });
         client.on('disconnected', () => {
           if (onlineClient === client) {
             onlineClient = null;
@@ -5245,6 +5278,7 @@
               .filter(item => !item._remoteOwner)
               .map(item => ({ t: item.id, x: item.x, y: item.y, z: item.z, r: item.rotY, c: item.color })));
           }
+          roomUI.remember(cleanRoom,chosenName);
           onlineRoomInput.value = cleanRoom;
           document.getElementById('kb-online-room-name').textContent = cleanRoom;
           onlineConnected.hidden = false;
@@ -5267,7 +5301,7 @@
       });
       document.getElementById('kb-online-join').addEventListener('click', () => connectOnlineRoom(onlineRoomInput.value));
       document.getElementById('kb-online-copy').addEventListener('click', async () => {
-        const roomCode = onlineRoomInput.value.trim();
+        const roomCode = onlineClient?.getRoomCode() || onlineRoomInput.value.trim();
         const shareUrl = new URL(window.location.href);
         shareUrl.searchParams.set('room', roomCode);
         try {
@@ -5443,6 +5477,10 @@
       publishOnlineState(false);
       updateBuildGhost();
       if(!window.CityPlay?.active)updateWorldObjects(dt, elapsed);
+      else {
+        animateTown(dt,elapsed);fallRain(dt,elapsed);
+        clouds.forEach(c=>{c.position.x+=c.userData.speed*dt;if(c.position.x>88)c.position.x=-88});
+      }
       updateParticles3D(dt);
       updateShockwaves(dt);
       updateFireworks(dt);
