@@ -1,7 +1,7 @@
 /*
  * Petualangan Kota Blok — Multiplayer Online
  * Firebase Realtime Database: presence, player states, text chat, WebRTC signaling.
- * Voice audio is peer-to-peer. Both players must enable their microphones manually.
+ * Voice audio is peer-to-peer. All players must enable their microphones manually.
  */
 (function (global) {
   'use strict';
@@ -12,7 +12,7 @@
   const MAX_CHAT_LENGTH = 280;
   const CHAT_HISTORY_LIMIT = 50;
   const CHAT_SEND_INTERVAL_MS = 450;
-  const ROOM_SLOTS = ['slot1', 'slot2'];
+  const ROOM_SLOTS = ['slot1', 'slot2', 'slot3', 'slot4'];
   const DEFAULT_ICE_SERVERS = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' }
@@ -45,6 +45,9 @@
     constructor(options) {
       options = options || {};
       this.room = cleanRoom(options.room);
+      this.features = new Set();
+      this.serverOffset = 0;
+      this.callEpoch = 0;
       this.playerName = cleanName(options.playerName);
       this.characterId = options.characterId === 'ameera' ? 'ameera' : 'alvarezy';
       this.playerId = null;
@@ -70,6 +73,7 @@
       this.voicePresenceRef = null;
       this.voicePresenceHandler = null;
       this.voiceCallsRef = null;
+      this.links = new Map();
       this.voicePresence = {};
       this.lastPlayers = {};
       this.localStream = null;
@@ -89,6 +93,8 @@
       this.pendingIceCandidates = [];
       this.voiceSetupPromise = null;
       this.voiceCallStarting = false;
+      this.voiceRecoveryTimer = null;
+      this.voiceRecoveryAttempts = 0;
       this.listeners = new Map();
       this.lastState = {
         name: this.playerName,
@@ -165,9 +171,12 @@
         this.myRef = this.playersRef.child(this.playerId);
         this.membersRef = this.roomRef.child('members');
         this.voicePresenceRef = this.roomRef.child('voicePresence');
-        this.voiceCallsRef = this.roomRef.child('voiceCalls');
+        this.voiceCallsRef = this.roomRef.child('voiceMesh');
         this.messagesRef = this.roomRef.child('messages');
         this.connectionRef = this.database.ref('.info/connected');
+        this.clockRef = this.database.ref('.info/serverTimeOffset');
+        this.clockHandler = snap => { this.serverOffset = Number(snap.val()) || 0; };
+        this.clockRef.on('value', this.clockHandler);
 
         this.firstConnectionPromise = new Promise((resolve, reject) => {
           this.firstConnectionResolve = resolve;
@@ -190,6 +199,7 @@
           if (!online) {
             if (this.connected && !this.stopping) {
               this.connected = false;
+              this._pauseRoom();
               this.voiceEnabled = false;
               if (this.localStream) {
                 this.localStream.getTracks().forEach((track) => track.stop());
@@ -225,6 +235,8 @@
     }
 
     async _claimRoomSlot() {
+      const existing = (await this.membersRef.once('value')).val() || {};
+      this.memberSlot = ROOM_SLOTS.find(k=>existing[k]===this.playerId) || this.memberSlot;
       const preferred = this.memberSlot && ROOM_SLOTS.includes(this.memberSlot) ? [this.memberSlot] : [];
       const order = preferred.concat(ROOM_SLOTS.filter((slot) => !preferred.includes(slot)));
       for (const slot of order) {
@@ -246,7 +258,7 @@
           return slot;
         }
       }
-      throw new Error('Ruang penuh. Maksimal 2 pemain dapat berada dalam satu ruang. Buat ruang baru atau gunakan kode ruang lain.');
+      throw new Error('Ruang penuh. Maksimal 4 pemain dapat berada dalam satu ruang. Buat ruang baru atau gunakan kode ruang lain.');
     }
 
     async _registerPresence() {
@@ -261,7 +273,11 @@
 
         if (!this.playersHandler) {
           this.playersHandler = (snapshot) => {
+            const previous = this.lastPlayers || {};
             this.lastPlayers = snapshot.val() || {};
+            if (Object.keys(previous).sort().join('|') !== Object.keys(this.lastPlayers).sort().join('|')) {
+              this.features.forEach(entry => entry.refresh());
+            }
             this.emit('players', { room: this.room, players: this.lastPlayers });
             this._syncVoiceState();
           };
@@ -278,6 +294,7 @@
 
         const wasConnected = this.connected;
         this.connected = true;
+        this.features.forEach(entry => entry.start());
         this._syncVoiceState();
         if (this.firstConnectionResolve) {
           const resolve = this.firstConnectionResolve;
@@ -359,12 +376,22 @@
     _rtcConfiguration() {
       const supplied = global.KOTA_BLOK_RTC_CONFIG;
       if (supplied && Array.isArray(supplied.iceServers) && supplied.iceServers.length) {
-        return Object.assign({}, supplied, { iceServers: supplied.iceServers });
+        return Object.assign({
+          iceCandidatePoolSize: 8,
+          bundlePolicy: 'max-bundle',
+          rtcpMuxPolicy: 'require'
+        }, supplied, { iceServers: supplied.iceServers });
       }
-      return { iceServers: DEFAULT_ICE_SERVERS };
+      return {
+        iceServers: DEFAULT_ICE_SERVERS,
+        iceCandidatePoolSize: 8,
+        bundlePolicy: 'max-bundle',
+        rtcpMuxPolicy: 'require'
+      };
     }
 
     async enableVoice() {
+      if (this.voiceEnabled && this.localStream && this.localStream.getAudioTracks().some((track) => track.readyState === 'live')) return true;
       if (!this.connected || !this.serverConnected) throw new Error('Masuk ke ruang online terlebih dahulu sebelum mengaktifkan suara.');
       if (!global.navigator || !global.navigator.mediaDevices || !global.navigator.mediaDevices.getUserMedia) {
         throw new Error('Browser ini tidak mendukung akses mikrofon. Gunakan browser terbaru melalui HTTPS.');
@@ -384,14 +411,23 @@
           throw new Error('Mikrofon tidak dapat diaktifkan: ' + (error && error.message ? error.message : 'kesalahan perangkat'));
         }
       }
+      if (!this.connected || this.stopping || !this.serverConnected || !this.localStream) {
+        if (this.localStream) this.localStream.getTracks().forEach(track => track.stop());
+        this.localStream = null;
+        return false;
+      }
       this.voiceMuted = false;
       this.localStream.getAudioTracks().forEach((track) => { track.enabled = true; });
       const ownPresenceRef = this.voicePresenceRef.child(this.playerId);
       try {
         await ownPresenceRef.onDisconnect().remove();
         await ownPresenceRef.set(true);
+        if (!this.localStream || !this.connected || this.stopping) {
+          await ownPresenceRef.remove();
+          return false;
+        }
       } catch (error) {
-        this.localStream.getTracks().forEach((track) => track.stop());
+        if (this.localStream) this.localStream.getTracks().forEach((track) => track.stop());
         this.localStream = null;
         throw new Error('Firebase menolak status voice chat. Pastikan database.rules.json terbaru sudah di-Publish. ' + (error && error.message ? error.message : ''));
       }
@@ -412,6 +448,7 @@
 
     setVoiceSpeakerEnabled(enabled) {
       this.voiceSpeakerEnabled = !!enabled;
+      this.resumeSpeakers();
       this.emit('voice:speaker', { enabled: this.voiceSpeakerEnabled });
       this._emitVoiceState();
       return this.voiceSpeakerEnabled;
@@ -421,6 +458,9 @@
 
     async disableVoice() {
       this.voiceEnabled = false;
+      this.voiceRecoveryAttempts = 0;
+      if (this.voiceRecoveryTimer) global.clearTimeout(this.voiceRecoveryTimer);
+      this.voiceRecoveryTimer = null;
       try {
         if (this.voicePresenceRef && this.playerId && this.serverConnected) {
           await this.voicePresenceRef.child(this.playerId).remove();
@@ -440,6 +480,57 @@
       return true;
     }
 
+    resumeSpeakers() {
+      for (const {audio} of this.links.values()) {
+        audio.muted = !this.voiceSpeakerEnabled;
+        if (!audio.muted && audio.srcObject) audio.play().catch(() => {
+          this.emit('voice:error', {message:'Tekan Speaker untuk mengizinkan audio.'});
+        });
+      }
+    }
+
+    _dropLink(id) {
+      const link = this.links.get(id);
+      this.links.delete(id);
+      link.audio.pause();
+      link.audio.srcObject = null;
+      link.audio.remove();
+      link.stopping = true;
+      link.voiceEnabled = false;
+      link.listeners.clear();
+      global.clearTimeout(link.voiceRecoveryTimer);
+      return link._closePeerConnection({removeCall:this.serverConnected});
+    }
+
+    _syncGroup() {
+      const active = Object.keys(this.lastPlayers || {}).filter(id =>
+        id !== this.playerId && this.voicePresence[id] && this.voiceEnabled && this.connected && !this.stopping).slice(0,3);
+      for (const id of this.links.keys()) if (!active.includes(id)) this._dropLink(id);
+      for (const id of active) {
+        if (this.links.has(id)) continue;
+        const link = new KotaBlokMultiplayer({room:this.room,playerName:this.playerName});
+        const audio = new global.Audio();
+        audio.autoplay = true;
+        audio.playsInline = true;
+        audio.hidden = true;
+        audio.muted = !this.voiceSpeakerEnabled;
+        global.document.body.appendChild(audio);
+        Object.assign(link,{audio, pair:true, connected:true,serverConnected:true,voiceEnabled:true,
+          playerId:this.playerId,localStream:this.localStream,voicePresence:{[id]:true},
+          lastPlayers:{[id]:this.lastPlayers[id]},
+          voiceCallsRef:this.voiceCallsRef.child(this.playerId < id ? id : this.playerId)});
+        this.links.set(id,link);
+        link.on('voice:remote-stream', ({stream})=>{
+          if (audio.srcObject !== stream) audio.srcObject = stream;
+          if (stream) this.resumeSpeakers();
+        });
+        link.on('voice:error',e=>this.emit('voice:error',e));
+        link.on('voice:state',()=>this._emitVoiceState());
+        link._syncVoiceState();
+      }
+      this._emitVoiceState();
+    }
+
     _peerFromRoom() {
       const peers = Object.entries(this.lastPlayers || {}).filter(([id, value]) => id !== this.playerId && value);
       if (!peers.length) return null;
@@ -448,6 +539,12 @@
     }
 
     _emitVoiceState(message) {
+      if (!this.pair && this.voiceEnabled) {
+        const count = [...this.links.values()].filter(l=>l.peerConnection?.connectionState==='connected').length;
+        this.emit('voice:state',{enabled:true,muted:this.voiceMuted,speakerEnabled:this.voiceSpeakerEnabled,
+          connected:count>0,message:message || (this.links.size ? 'Suara teman tersambung '+count+' / '+this.links.size : 'Mikrofon aktif. Menunggu teman.')});
+        return;
+      }
       const peer = this._peerFromRoom();
       const peerEnabled = !!(peer && this.voicePresence[peer.id]);
       const pcState = this.peerConnection ? this.peerConnection.connectionState : 'new';
@@ -475,20 +572,21 @@
     }
 
     _syncVoiceState() {
+      if (!this.pair) return this._syncGroup();
       if (!this.connected || !this.voiceEnabled || this.stopping) {
         this._emitVoiceState();
         return;
       }
       const peer = this._peerFromRoom();
       if (!peer) {
-        if (this.peerConnection) this._closePeerConnection({ removeCall: true });
+        if (this.peerConnection || this.offerWatch) this._closePeerConnection({ removeCall: true });
         this._emitVoiceState();
         return;
       }
       this.voicePeerName = peer.name;
       if (!this.voicePresence[peer.id]) {
         if (this.peerConnection && this.voicePeerId === peer.id) this._closePeerConnection({ removeCall: true });
-        else this._clearCallSubscriptions();
+        else { this._stopOfferWatch(); this._clearCallSubscriptions(); }
         this._emitVoiceState();
         return;
       }
@@ -510,21 +608,88 @@
         this.localStream.getTracks().forEach((track) => pc.addTrack(track, this.localStream));
       }
       pc.ontrack = (event) => {
-        this.remoteStream = event.streams && event.streams[0] ? event.streams[0] : this.remoteStream;
-        if (!this.remoteStream) {
-          this.remoteStream = new global.MediaStream();
-          this.remoteStream.addTrack(event.track);
+        // Build one stable remote stream for Safari/Chrome/Firefox. Some mobile
+        // browsers omit event.streams[0] or fire track before audio is unmuted.
+        if (event.streams && event.streams[0]) {
+          this.remoteStream = event.streams[0];
+        } else {
+          if (!this.remoteStream) this.remoteStream = new global.MediaStream();
+          if (event.track && !this.remoteStream.getTracks().some((track) => track.id === event.track.id)) {
+            this.remoteStream.addTrack(event.track);
+          }
+        }
+        if (event.track) {
+          event.track.enabled = true;
+          event.track.onunmute = () => {
+            if (pc !== this.peerConnection) return;
+            this.emit('voice:diagnostic', { code: 0, message: 'Audio teman mulai diterima.' });
+            this.emit('voice:remote-stream', { stream: this.remoteStream, peerName: this.voicePeerName });
+          };
+          event.track.onmute = () => this.emit('voice:diagnostic', { code: 0, message: 'Audio teman sementara terdiam; menunggu paket suara.' });
+          event.track.onended = () => this.emit('voice:diagnostic', { code: 0, message: 'Track audio teman berakhir.' });
         }
         this.emit('voice:remote-stream', { stream: this.remoteStream, peerName: this.voicePeerName });
       };
       pc.onconnectionstatechange = () => {
-        this._emitVoiceState();
-        if (pc.connectionState === 'failed') {
-          this.emit('voice:error', { message: 'Koneksi suara gagal. Coba jaringan lain atau siapkan TURN server.' });
+        const state = pc.connectionState;
+        if (state === 'connected') {
+          this.voiceRecoveryAttempts = 0;
+          if (this.voiceRecoveryTimer) global.clearTimeout(this.voiceRecoveryTimer);
+          this.voiceRecoveryTimer = null;
+        } else if (state === 'failed') {
+          this._scheduleVoiceRecovery(1200);
+        } else if (state === 'disconnected') {
+          this._scheduleVoiceRecovery(4500);
         }
+        this._emitVoiceState();
       };
-      pc.oniceconnectionstatechange = () => this._emitVoiceState();
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+          this.voiceRecoveryAttempts = 0;
+          if (this.voiceRecoveryTimer) global.clearTimeout(this.voiceRecoveryTimer);
+          this.voiceRecoveryTimer = null;
+        } else if (pc.iceConnectionState === 'failed') {
+          this._scheduleVoiceRecovery(1200);
+        } else if (pc.iceConnectionState === 'disconnected') {
+          this._scheduleVoiceRecovery(4500);
+        }
+        this._emitVoiceState();
+      };
+      pc.onicecandidateerror = (event) => {
+        this.emit('voice:diagnostic', { code: event.errorCode || 0, message: event.errorText || 'ICE candidate error' });
+      };
+      pc.onicegatheringstatechange = () => {
+        this.emit('voice:diagnostic', { code: 0, message: 'Pengumpulan jalur suara: ' + pc.iceGatheringState });
+      };
       return pc;
+    }
+
+    _scheduleVoiceRecovery(delay) {
+      if (this.voiceRecoveryTimer || !this.voiceEnabled || this.stopping) return;
+      this.voiceRecoveryTimer = global.setTimeout(async () => {
+        this.voiceRecoveryTimer = null;
+        if (!this.voiceEnabled || this.stopping || !this.connected || !this.serverConnected) return;
+        const peer = this._peerFromRoom();
+        if (!peer || !this.voicePresence[peer.id]) return;
+        if (this.voiceRecoveryAttempts >= 2) {
+          this.emit('voice:error', { message: 'Koneksi suara belum terbentuk setelah 2 percobaan. Periksa izin mikrofon dan speaker pada kedua perangkat. Jika memakai jaringan sekolah/operator yang ketat, tambahkan TURN server pada rtc-config.js.' });
+          this._emitVoiceState();
+          return;
+        }
+        this.voiceRecoveryAttempts += 1;
+        try {
+          if (String(this.playerId) < String(peer.id)) {
+            await this._closePeerConnection({ removeCall: true });
+            await this._startVoiceOffer(peer);
+          } else {
+            await this._closePeerConnection({ removeCall: false });
+            this._watchVoiceOffer(peer);
+          }
+          this._emitVoiceState('Koneksi suara sedang dicoba ulang…');
+        } catch (error) {
+          this._voiceFailure(error);
+        }
+      }, Math.max(500, Number(delay) || 1500));
     }
 
     _subscribeCall(ref, handler) {
@@ -548,7 +713,7 @@
     _listenForIce(ref, pc) {
       const handler = (snapshot) => {
         snapshot.forEach((child) => {
-          if (this.seenCandidateIds.has(child.key)) return;
+          if (pc !== this.peerConnection || this.seenCandidateIds.has(child.key)) return;
           this.seenCandidateIds.add(child.key);
           const data = child.val();
           if (!data || typeof data.candidate !== 'string') return;
@@ -578,6 +743,7 @@
       this.voiceCallStarting = true;
       try {
         await this._closePeerConnection({ removeCall: true });
+        const epoch = this.callEpoch;
         const sessionId = makeSessionId();
         const callRef = this.voiceCallsRef.child(this.playerId);
         const metaRef = callRef.child('meta');
@@ -587,6 +753,7 @@
         await metaRef.onDisconnect().remove();
         await offerCandidatesRef.onDisconnect().remove();
         await answerCandidatesRef.onDisconnect().remove();
+        if (epoch !== this.callEpoch || !this.voiceEnabled || !this.voicePresence[peer.id]) return;
         const pc = this._createPeerConnection(peer, 'offerer', sessionId);
         this.voiceCallRef = callRef;
         this.voiceCandidateOutRef = offerCandidatesRef;
@@ -610,6 +777,7 @@
         this._subscribeCall(answerRef, answerHandler);
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
+        if (pc !== this.peerConnection) return;
         await metaRef.set({
           sessionId,
           calleeId: peer.id,
@@ -625,7 +793,7 @@
     }
 
     _watchVoiceOffer(peer) {
-      if (this.voiceRole === 'answerer' && this.voicePeerId === peer.id && this.callSubscriptions.length) return;
+      if (this.offerWatch && this.offerWatch.id === peer.id) return;
       if (this.voiceRole === 'offerer' && this.voicePeerId === peer.id) return;
       this._clearCallSubscriptions();
       const callRef = this.voiceCallsRef.child(peer.id);
@@ -633,22 +801,31 @@
       const handler = (snapshot) => {
         const meta = snapshot.val();
         if (!meta || meta.calleeId !== this.playerId || !meta.sessionId || !meta.offer || !meta.offer.sdp) {
-          if (this.voiceRole === 'answerer' && this.voicePeerId === peer.id) this._closePeerConnection({ removeCall: false });
+          if (this.voiceRole === 'answerer' || this.acceptingOffer) this._closePeerConnection({ removeCall: false, keepWatch: true });
           return;
         }
         this._acceptVoiceOffer(peer, meta).catch((error) => this._voiceFailure(error));
       };
-      this._subscribeCall(metaRef, handler);
+      this._stopOfferWatch();
+      this.offerWatch = { ref: metaRef, handler, id: peer.id };
+      metaRef.on('value', handler, error => this._voiceFailure(error));
       this.voicePeerId = peer.id;
       this.voicePeerName = peer.name;
       this.voiceRole = 'answerer-waiting';
     }
 
+    _stopOfferWatch() {
+      if (this.offerWatch) this.offerWatch.ref.off('value', this.offerWatch.handler);
+      this.offerWatch = null;
+    }
+
     async _acceptVoiceOffer(peer, meta) {
       if (!this.voiceEnabled || !this.voicePresence[peer.id]) return;
       if (this.voiceSessionId === meta.sessionId && this.voiceRole === 'answerer' && this.peerConnection) return;
-      this._clearCallSubscriptions();
-      await this._closePeerConnection({ removeCall: false });
+      const closing = this._closePeerConnection({ removeCall: false, keepWatch: true });
+      const epoch = this.callEpoch;
+      this.acceptingOffer = true;
+      await closing;
       const callRef = this.voiceCallsRef.child(peer.id);
       const answerRef = callRef.child('answer');
       const offerCandidatesRef = callRef.child('offerCandidates').child(meta.sessionId);
@@ -656,16 +833,19 @@
       await answerRef.onDisconnect().remove();
       await offerCandidatesRef.onDisconnect().remove();
       await answerCandidatesRef.onDisconnect().remove();
+      if (epoch !== this.callEpoch || !this.voiceEnabled || !this.voicePresence[peer.id]) return;
+      this.acceptingOffer = false;
       const pc = this._createPeerConnection(peer, 'answerer', meta.sessionId);
       this.voiceCallRef = callRef;
       this.voiceCandidateOutRef = answerCandidatesRef;
       pc.onicecandidate = (event) => this._writeIceCandidate(answerCandidatesRef, event.candidate);
       this._listenForIce(offerCandidatesRef, pc);
-      this._listenForIce(answerCandidatesRef, pc);
+      // answerCandidatesRef is this device's own outgoing ICE stream; do not read it back.
       await pc.setRemoteDescription(new global.RTCSessionDescription({ type: meta.offer.type || 'offer', sdp: meta.offer.sdp }));
       await this._flushPendingIce(pc);
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
+      if (pc !== this.peerConnection) return;
       await answerRef.set({ sessionId: meta.sessionId, type: answer.type, sdp: answer.sdp });
       this._emitVoiceState('Menjawab panggilan suara ' + peer.name + '…');
     }
@@ -678,8 +858,13 @@
     }
 
     async _closePeerConnection(options) {
+      if (!this.pair) return Promise.all([...this.links.keys()].map(id=>this._dropLink(id)));
       options = options || {};
+      this.callEpoch++;
+      this.acceptingOffer = false;
+      if (!options.keepWatch) this._stopOfferWatch();
       const oldRole = this.voiceRole;
+      let pendingCleanup;
       const oldCallRef = this.voiceCallRef;
       this._clearCallSubscriptions();
       if (options.removeCall !== false && oldCallRef && this.voiceSessionId && this.serverConnected) {
@@ -690,7 +875,7 @@
           oldCallRef.child('answerCandidates').child(sessionId).remove()
         ];
         if (oldRole === 'offerer') cleanup.push(oldCallRef.child('meta').remove());
-        await Promise.allSettled(cleanup);
+        pendingCleanup = Promise.allSettled(cleanup);
       }
       if (this.peerConnection) {
         this.peerConnection.ontrack = null;
@@ -710,6 +895,78 @@
       this.seenCandidateIds.clear();
       this.emit('voice:remote-stream', { stream: null, peerName: this.voicePeerName });
       this._emitVoiceState();
+      await pendingCleanup;
+    }
+
+
+    /*
+     * Room feature sync (Stage 1).
+     * Each player owns one node under /rooms/{room}/features/{feature}/{uid}.
+     * This avoids last-writer-wins conflicts for shared building snapshots.
+     */
+    publishFeature(feature, data) {
+      if (!this.connected || !this.serverConnected || !this.roomRef || !this.playerId) return Promise.resolve(false);
+      const safeFeature = String(feature || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+      if (!safeFeature) return Promise.resolve(false);
+      const ref = this.roomRef.child('features').child(safeFeature).child(this.playerId);
+      // Empty arrays disappear in Realtime Database. Keep a nonempty marker.
+      const empty = safeFeature === 'buildings' && Array.isArray(data) && !data.length;
+      const payload = { updatedAt: global.firebase.database.ServerValue.TIMESTAMP, data: empty ? { empty: true } : data };
+      return ref.set(payload).then(() => true).catch((error) => {
+        this.emit('error', { message: 'Gagal menyinkronkan ' + safeFeature + ': ' + (error.message || 'koneksi bermasalah') });
+        return false;
+      });
+    }
+
+    watchFeature(feature, callback) {
+      if (!this.roomRef || typeof callback !== 'function') return () => {};
+      const safeFeature = String(feature || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+      if (!safeFeature) return () => {};
+      const ref = this.roomRef.child('features').child(safeFeature);
+      let records = null;
+      const deliver = () => {
+        if (!records || !this.connected || this.stopping) return;
+        const active = Object.fromEntries(Object.entries(records).filter(([uid]) =>
+          uid === this.playerId || Object.hasOwnProperty.call(this.lastPlayers || {}, uid)));
+        callback(active, this.playerId);
+      };
+      const handler = snap => { records = snap.val() || {}; deliver(); };
+      const entry = {
+        start: () => ref.on('value', handler, () => this.emit('error', {
+          message: 'Gagal membaca ' + safeFeature + '. Periksa Rules rooms/$roomId/features.'
+        })),
+        stop: () => { ref.off('value', handler); records = null; },
+        refresh: deliver
+      };
+      this.features.add(entry);
+      if (this.connected) entry.start();
+      return () => { entry.stop(); this.features.delete(entry); };
+    }
+
+    // Persistent private profile: each authenticated player can only read/write their own UID.
+    // Room visitors receive only the separate public summary through publishFeature('s3-public').
+    loadPlayerProfile() {
+      if (!this.database || !this.playerId || !this.connected || !this.serverConnected) return Promise.reject(new Error('Profil offline'));
+      return this.database.ref('playerProfiles').child(this.playerId).once('value')
+        .then((snapshot) => snapshot.val() || null)
+        .catch((error) => {
+          this.emit('error', { message: 'Profil pemain belum dapat dimuat: ' + (error.message || 'koneksi bermasalah') });
+          throw error;
+        });
+    }
+
+    savePlayerProfile(profile) {
+      if (!this.database || !this.playerId || !this.connected || !this.serverConnected) return Promise.resolve(false);
+      if (!profile || typeof profile !== 'object') return Promise.resolve(false);
+      let encoded;
+      try { encoded = JSON.stringify(profile); } catch (_) { return Promise.resolve(false); }
+      if (encoded.length > 24000) return Promise.resolve(false);
+      return this.database.ref('playerProfiles').child(this.playerId).set({ updatedAt: global.firebase.database.ServerValue.TIMESTAMP, data: profile })
+        .then(() => true)
+        .catch((error) => {
+          this.emit('error', { message: 'Profil belum tersimpan di cloud: ' + (error.message || 'koneksi bermasalah') });
+          return false;
+        });
     }
 
     publishState(state) {
@@ -743,17 +1000,18 @@
 
     async disconnect() {
       if (this.stopping) return this;
-      try { await this.disableVoice(); } catch (_) {}
       this.stopping = true;
+      const wasOnline = this.serverConnected;
+      try { await this.disableVoice(); } catch (_) {}
       this.connected = false;
       this.serverConnected = false;
       this._detachListeners();
-      if (this.myRef) {
+      if (wasOnline && this.myRef) {
         try { await this.myRef.remove(); } catch (error) {
           console.warn('[Kota Blok Multiplayer] Gagal menghapus status pemain:', error);
         }
       }
-      if (this.memberRef) {
+      if (wasOnline && this.memberRef) {
         try { await this.memberRef.remove(); } catch (error) {
           console.warn('[Kota Blok Multiplayer] Gagal melepas slot ruang:', error);
         }
@@ -763,7 +1021,22 @@
       return this;
     }
 
+    _pauseRoom() {
+      this.features.forEach(entry => entry.stop());
+      if (this.playersHandler) this.playersRef.off('value', this.playersHandler);
+      if (this.messagesHandler) this.messagesQuery.off('value', this.messagesHandler);
+      if (this.voicePresenceHandler) this.voicePresenceRef.off('value', this.voicePresenceHandler);
+      this.playersHandler = this.messagesHandler = this.voicePresenceHandler = null;
+      this.lastPlayers = {};
+      this.voicePresence = {};
+    }
+
     _detachListeners() {
+      this._pauseRoom();
+      this.features.clear();
+      if (this.clockRef) this.clockRef.off('value', this.clockHandler);
+      if (this.voiceRecoveryTimer) global.clearTimeout(this.voiceRecoveryTimer);
+      this.voiceRecoveryTimer = null;
       if (this.playersRef && this.playersHandler) this.playersRef.off('value', this.playersHandler);
       if (this.messagesQuery && this.messagesHandler) this.messagesQuery.off('value', this.messagesHandler);
       if (this.voicePresenceRef && this.voicePresenceHandler) this.voicePresenceRef.off('value', this.voicePresenceHandler);

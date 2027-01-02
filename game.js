@@ -1357,6 +1357,8 @@
       placed: [] // { id, x, y, z, w, h, d, rotY, color, walkable, mesh, scaleAnim, spinStar }
     };
 
+    const remoteBuildOwners = new Map();
+
     const gameState = {
       started: false,
       characterId: 'alvarezy',
@@ -1479,8 +1481,8 @@
       const badgeCount = document.getElementById('kb-online-count');
       if (!roster) return;
       const list = Object.entries(records || {}).map(([id, p]) => ({ id, name: String((p && p.name) || 'Pemain').slice(0, 24), characterId: p && p.characterId }));
-      if (count) count.textContent = String(list.length) + '/2';
-      if (badgeCount) badgeCount.textContent = String(list.length) + '/2';
+      if (count) count.textContent = String(list.length) + '/4';
+      if (badgeCount) badgeCount.textContent = String(list.length) + '/4';
       if (badge) badge.hidden = !onlineClient;
       roster.replaceChildren();
       if (!list.length) {
@@ -2360,6 +2362,15 @@
       syncRainSound();
     }
 
+    // Stage 3 automatic shared weather uses this safe bridge instead of reaching
+    // into Three.js scene internals from another script.
+    window.KotaBlokSetTimeOfDay = function (mode) {
+      const numeric = Number(mode);
+      if (!Number.isInteger(numeric) || numeric < 0 || numeric > 3) return false;
+      applyTimeOfDay(numeric);
+      return true;
+    };
+
     const heroCache={};
     function rebuildPlayerAvatar() {
       const prevPos = player ? player.group.position.clone() : new THREE.Vector3(0, 0, 6.2);
@@ -3154,7 +3165,7 @@
       const gz = Math.round(rawZ / GRID) * GRID;
       const gy = getStackYAt(gx, gz);
       const def = BUILD_ITEMS.find(i => i.id === buildState.selectedId) || BUILD_ITEMS[0];
-      const valid = isPlacementValid(gx, gy, gz, def) && buildState.placed.length < MAX_PLACED;
+      const valid = isPlacementValid(gx, gy, gz, def) && buildState.placed.filter(b => !b._remoteOwner).length < MAX_PLACED;
 
       buildState.targetPos = { x: gx, y: gy, z: gz, valid };
       buildState.ghostGroup.position.set(gx, gy, gz);
@@ -3168,7 +3179,7 @@
       if (!fromLoad) {
         if (!buildState.active || !gameState.started || isAnyModalOpen()) return;
         updateBuildGhost();
-        if (buildState.placed.length >= MAX_PLACED) {
+        if (buildState.placed.filter(item => !item._remoteOwner).length >= MAX_PLACED) {
           showToast('🧱 Batas maksimal 120 objek tercapai!');
           SFX.wrong();
           return;
@@ -3228,6 +3239,7 @@
 
       for (let i = buildState.placed.length - 1; i >= 0; i--) {
         const b = buildState.placed[i];
+        if (b._remoteOwner) continue;
         const dTarget = Math.hypot(b.x - tx, b.z - tz);
         if (dTarget < GRID * 0.9 && dTarget < bestDist) {
           bestDist = dTarget;
@@ -3238,6 +3250,7 @@
         // Fallback: hapus objek terdekat dalam jarak 5.5 m dari pemain
         for (let i = buildState.placed.length - 1; i >= 0; i--) {
           const b = buildState.placed[i];
+          if (b._remoteOwner) continue;
           const dp = Math.hypot(b.x - player.group.position.x, b.z - player.group.position.z);
           if (dp < 5.5 && dp < bestDist) {
             bestDist = dp;
@@ -3260,11 +3273,12 @@
     }
 
     function clearAllPlacedObjects() {
-      buildState.placed.forEach(b => {
+      buildState.placed = buildState.placed.filter(b => {
+        if (b._remoteOwner) return true;
         scene.remove(b.mesh);
         spawnParticles3D(new THREE.Vector3(b.x, b.y + 0.7, b.z), [b.color, '#ffffff'], 4, 3.8, 4.0, 0.7);
+        return false;
       });
-      buildState.placed = [];
       SFX.breakBlock();
       updateBuildCountUI();
       savePlacedObjects();
@@ -3272,11 +3286,16 @@
     }
 
     function savePlacedObjects() {
-      renderer.shadowMap.needsUpdate=true;
-      try {
-        const serialized = buildState.placed.map(b => ({ t: b.id, x: b.x, y: b.y, z: b.z, r: b.rotY, c: b.color }));
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(serialized));
-      } catch (e) {}
+      renderer.shadowMap.needsUpdate = true;
+      const serialized = buildState.placed
+        .filter(b => !b._remoteOwner)
+        .slice(0, MAX_PLACED)
+        .map(b => ({ t: b.id, x: b.x, y: b.y, z: b.z, r: b.rotY, c: b.color }));
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(serialized)); } catch (e) {}
+      // Snapshot per pemain: bangunan teman tetap tersimpan pada node miliknya.
+      if (onlineClient && onlineClient.connected && typeof onlineClient.publishFeature === 'function') {
+        onlineClient.publishFeature('buildings', serialized);
+      }
     }
 
     function loadPlacedObjects() {
@@ -3291,7 +3310,7 @@
 
     function updateBuildCountUI() {
       const el = document.getElementById('build-count');
-      if (el) el.textContent = `${buildState.placed.length} / ${MAX_PLACED}`;
+      if (el) el.textContent = `${buildState.placed.filter(b => !b._remoteOwner).length} / ${MAX_PLACED}`;
     }
 
     function initBuildPaletteUI() {
@@ -3528,6 +3547,7 @@
     }
 
     function triggerJump() {
+      if(window.CityPlay?.active)return window.CityPlay.action();
       if (!gameState.started || isAnyModalOpen() || (race.active&&race.elapsed<0)) return;
       if (isGrounded || jumpsLeft > 0) {
         const isDouble = !isGrounded && jumpsLeft === 1;
@@ -3548,6 +3568,7 @@
     }
 
     function triggerDash() {
+      if(window.CityPlay?.active)return window.CityPlay.action();
       if (!gameState.started || isAnyModalOpen() || (race.active&&race.elapsed<0) || dashCooldown > 0 || dashTimer > 0) return;
       dashDir.set(Math.sin(player.group.rotation.y), 0, Math.cos(player.group.rotation.y)).normalize();
       dashTimer = 0.24;
@@ -4260,6 +4281,15 @@
       });
     }
     function shortcut(e){
+      if(window.CityPlay?.menuOpen || document.getElementById('kb-stage3-modal')?.hidden===false){
+        if(e.code==='Escape')window.CityPlay?.closeMenu();
+        return false;
+      }
+      if(window.CityPlay?.active && !e.target.closest('input,textarea')){
+        if(e.code==='Escape'){window.CityPlay.leave();return false}
+        if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();
+        return !e.repeat && /^(Key[WASD]|Arrow.*|Space|Shift.*)$/.test(e.code);
+      }
       if(e.ctrlKey||e.metaKey||e.altKey||appRoot.classList.contains("kb-award"))return false;
       if(e.code==='Escape'&&!e.repeat){
         for(const id of ['help','map','quiz','race']){
@@ -4292,7 +4322,10 @@
 
     // Jalur bonus melintasi taman dan mengitari alun-alun. Posisinya terpisah dari bangunan pemain.
     const track=[[-7,9],[-13,5],[-16,-2],[-10,-8],[-4,-10],[0,-16],[6,-10],[12,-7],[15,0],[12,6],[7,9],[0,9]];
-    const race={active:false,passed:0,elapsed:0,before:null,focus:0,rings:[],lastCount:0};
+    const race={active:false,passed:0,elapsed:0,before:null,focus:0,rings:[],lastCount:0,sessionId:null,startAt:0,lastSyncAt:0};
+    let ringRaceUnsubs=[];
+    let ringRaceRemoteProgress={};
+    let ringRaceScheduledSession='';
     function setupTrack(){
       const geo=new THREE.TorusGeometry(1.64,.135,8,44);
       const gold=new THREE.MeshStandardMaterial({color:0xffb911,emissive:0xff9b00,emissiveIntensity:.74,roughness:.32});
@@ -4314,27 +4347,100 @@
       });
     }
     const timeLabel=t=>t.toFixed(2).replace('.',',')+' dtk';
+    function roomNow(){return Date.now()+(onlineClient?.serverOffset||0)}
+    function renderRingRaceRival(){
+      const node=$('kb-rival-lap');
+      if(!node)return;
+      if(!onlineClient||!onlineClient.connected||!race.sessionId){node.textContent='';node.hidden=true;return;}
+      const entries=Object.entries(ringRaceRemoteProgress||{}).map(([uid,packet])=>({uid,data:packet&&packet.data}))
+        .filter(item=>item.uid!==onlineClient.playerId&&item.data&&item.data.sessionId===race.sessionId&&roomNow()-(Number(item.data.updatedAt)||0)<30000);
+      if(!entries.length){node.textContent='Teman: menunggu';node.hidden=false;return;}
+      node.textContent=entries.map(({data:d})=>String(d.name||'Teman').slice(0,9)+' '+(d.status==='finished'?'✓':d.status==='cancelled'?'–':Math.min(12,Number(d.progress)||0)+'/12')).join(' • ');
+      node.hidden=false;
+    }
+    function publishRingRaceProgress(status, force){
+      if(!onlineClient||!onlineClient.connected||!race.sessionId)return;
+      const now=roomNow();
+      if(!force&&now-race.lastSyncAt<800)return;
+      race.lastSyncAt=now;
+      onlineClient.publishFeature('ring-race-progress',{
+        sessionId:race.sessionId,name:onlineClient.playerName||'Pemain',progress:race.passed,
+        elapsed:Math.max(0,Number(race.elapsed)||0),status:status||'playing',
+        updatedAt:now,finishedAt:status==='finished'?now:null
+      }).catch(error=>console.warn('[Kota Blok] Progres balap cincin belum tersinkron:',error));
+    }
+    function attachRingRaceMultiplayer(client){
+      ringRaceUnsubs.forEach(off=>{try{off()}catch(_){}});ringRaceUnsubs=[];
+      ringRaceRemoteProgress={};ringRaceScheduledSession='';
+      if(!client||typeof client.watchFeature!=='function')return;
+      ringRaceUnsubs.push(client.watchFeature('ring-race-progress',records=>{
+        ringRaceRemoteProgress=records||{};renderRingRaceRival();
+      }));
+      ringRaceUnsubs.push(client.watchFeature('ring-race-session',records=>{
+        if(!gameState.started||window.CityPlay?.active||!client.connected||client.memberSlot==='slot1')return;
+        const now=roomNow();
+        const sessions=Object.entries(records||{}).map(([uid,packet])=>({uid,data:packet&&packet.data,updatedAt:Number(packet&&packet.updatedAt)||0}))
+          .filter(item=>item.data&&item.data.status==='starting'&&item.data.hostId===item.uid&&item.data.hostSlot==='slot1'&&
+            Number(item.data.startAt)>0&&Number(item.data.expiresAt)>now&&now-item.updatedAt<8000)
+          .sort((a,b)=>b.updatedAt-a.updatedAt);
+        if(!sessions.length)return;
+        const chosen=sessions[0].data;
+        if(!chosen.sessionId||chosen.sessionId===ringRaceScheduledSession||race.sessionId===chosen.sessionId)return;
+        ringRaceScheduledSession=chosen.sessionId;
+        const delay=0;
+        window.setTimeout(()=>{
+          if(onlineClient!==client||!client.connected||ringRaceScheduledSession!==chosen.sessionId)return;
+          if(race.active&&race.sessionId!==chosen.sessionId)endRace(true);
+          if(!race.active)startRace({remote:true,sessionId:chosen.sessionId,startAt:Number(chosen.startAt)});
+        },delay);
+      }));
+    }
     function raceMenu(finish,extra=''){
       SFX.open();
       $('kb-r-title').textContent=finish?'Sampai di finis!':'Balap Cincin';
-      $('kb-r-info').textContent=finish?'Kamu melewati 12 cincin dalam '+timeLabel(race.elapsed)+'. '+extra:'Lewati 12 cincin emas secepat mungkin. Ikuti panah dan gunakan Turbo di jalan lurus. Tidak ada batas waktu!';
+      $('kb-r-info').textContent=finish?'Kamu melewati 12 cincin dalam '+timeLabel(race.elapsed)+'. '+extra:'Lewati 12 cincin emas secepat mungkin. Ikuti panah, gunakan Turbo di jalan lurus, dan lihat progres teman bila bermain online. Player 1 memulai balapan bersama.';
       $('kb-r-best').textContent=recordTime?'Rekor terbaikmu  •  '+timeLabel(recordTime):'Hadiah finis pertama  •  10 bintang';
       $('kb-r-start').textContent=finish?'Balap lagi':'Mulai balapan';
       openModal('modal-race');
     }
-    function startRace(){
+    function startRace(options){
+      if(window.CityPlay?.active)return;
+      window.CityPlay?.closeMenu();
+      options=options||{};
+      if(!options.remote&&onlineClient&&onlineClient.connected){
+        const playerCount=Object.keys(onlineClient.lastPlayers||{}).length;
+        if(playerCount>=2&&onlineClient.memberSlot!=='slot1'){
+          showToast('Menunggu Player 1 memulai balapan bersama.');
+          return;
+        }
+        if(playerCount>=2&&onlineClient.memberSlot==='slot1'){
+          const sessionId='ring-'+roomNow().toString(36)+'-'+Math.random().toString(36).slice(2,7);
+          const startAt=roomNow()+3500;
+          onlineClient.publishFeature('ring-race-session',{
+            sessionId,status:'starting',hostId:onlineClient.playerId,hostSlot:'slot1',
+            hostName:onlineClient.playerName||'Player 1',startAt,expiresAt:startAt+90000
+          }).then(ok=>{if(!ok)showToast('Balapan berjalan di perangkat ini, tetapi sesi belum tersinkron.');});
+          options={sessionId,startAt,remote:false};
+        }
+      }
       closeModal('modal-race');$('toast-box').classList.add('hidden');
       const pos=player.group.position;
       race.before=[pos.x,pos.y,pos.z,cameraYaw,player.group.rotation.y,cameraPitch];
-      clock.getDelta();race.active=true;race.elapsed=-3;race.passed=0;race.focus=0;race.lastCount=0;
+      race.sessionId=options.sessionId||null;
+      race.startAt=Number(options.startAt)||roomNow()+3000;
+      race.lastSyncAt=0;
+      clock.getDelta();race.active=true;race.elapsed=(roomNow()-race.startAt)/1000;race.passed=0;race.focus=0;race.lastCount=0;
       appRoot.classList.add('kb-racing');
       $('interact-prompt').classList.add('hidden');
-      buildState.placed.forEach(b=>b.mesh.visible=false);
+      // Keep all owners visible during the race. Collision checks skip user blocks.
       npcEntities.forEach(e=>{e.labelSprite.visible=e.marker.visible=e.ring.visible=e.npc.group.visible=false});
       collectibles.forEach(c=>c.mesh.visible=false);
       renderer.shadowMap.needsUpdate=true;
       arrive(0,9,Math.PI/2);
       refreshRings();
+      renderRingRaceRival();
+      publishRingRaceProgress('playing',true);
+      if(options.remote)showToast('Balapan cincin dimulai bersama Player 1!');
     }
     function refreshRings(){
       race.rings.forEach(({group,edge,hoop,gold,future},i)=>{
@@ -4343,6 +4449,7 @@
         edge.visible=i===race.passed;
       });
       $('kb-lap').textContent='Cincin '+race.passed+' / 12';
+      renderRingRaceRival();
     }
     function endRace(cancel){
       if(!race.active)return;
@@ -4354,16 +4461,19 @@
       const [x,y,z,yaw,rot,pitch]=race.before;
       arrive(x,z,yaw);player.group.position.y=y;player.group.rotation.y=rot;cameraPitch=pitch;
       renderer.shadowMap.needsUpdate=true;
-      if(cancel){showToast('Kembali ke kota');return}
+      if(cancel){publishRingRaceProgress('cancelled',true);showToast('Kembali ke kota');race.sessionId=null;renderRingRaceRival();return}
+      publishRingRaceProgress('finished',true);
       const best=!recordTime||race.elapsed<recordTime;
       if(best)recordTime=race.elapsed;
       let result=best?'Rekor baru!':'Ayo pecahkan rekormu!';
       if(!racePrize){racePrize=true;addStars(10);result='Kamu dapat 10 bintang!'}
+      const rivalEntries=Object.entries(ringRaceRemoteProgress||{}).filter(([id])=>id!==onlineClient?.playerId).map(([uid,packet])=>packet&&packet.data).filter(data=>data&&data.sessionId===race.sessionId);
+      for(const d of rivalEntries)result+=' • '+String(d.name||'Teman').slice(0,12)+' '+Math.max(0,Math.min(12,Number(d.progress)||0))+'/12';
       saveGame();raceMenu(true,result);SFX.win();spawnScreenConfetti(52);
     }
     function tickRace(dt){
       if(!race.active||isAnyModalOpen())return;
-      race.elapsed+=dt;
+      race.elapsed=(roomNow()-race.startAt)/1000;
       const count=Math.max(-1,Math.ceil(-race.elapsed));
       if(count!==race.lastCount&&count>=-1){
         race.lastCount=count;
@@ -4372,11 +4482,13 @@
         if(count>=0)SFX.playTone(count>0?480:960,.24,'sine',.16);
       }
       $('kb-clock').textContent=timeLabel(Math.max(0,race.elapsed));
+      publishRingRaceProgress('playing',false);
       const p=player.group.position;
       let [x,z]=track[race.passed];
       race.rings[race.passed].edge.rotation.z+=dt*1.4;
       if(race.elapsed>=0&&Math.hypot(p.x-x,p.z-z)<1.48&&p.y<2.8){
         race.passed++;race.focus=.6;
+        publishRingRaceProgress(race.passed>=track.length?'finished':'playing',true);
         SFX.playTone(520+race.passed*38,.22,'sine',.14);
         SFX.playTone(780+race.passed*57,.22,'sine',.09,null,.08);
         spawnParticles3D(new THREE.Vector3(x,1.35,z),['#ffe555','#fffadc','#ffad14'],16,3,3);
@@ -4476,7 +4588,10 @@
           updateGhostMesh();
         }
         if (e.code === 'KeyT' && gameState.started && !isAnyModalOpen()) {
-          applyTimeOfDay(timeOfDay + 1);
+          const nextMode = (timeOfDay + 1) % 4;
+          if (typeof window.KotaBlokSetSharedWeather === 'function') {
+            window.KotaBlokSetSharedWeather(nextMode).catch(error => showToast('Cuaca belum tersinkron: ' + (error.message || 'periksa koneksi')));
+          } else applyTimeOfDay(nextMode);
           SFX.cycleTime();
         }
       });
@@ -4617,6 +4732,10 @@
       const remoteAudio = document.getElementById('kb-voice-remote');
       let voiceMutedUI = false;
       let voiceSpeakerEnabledUI = true;
+      let voiceOutputContext = null;
+      let voiceOutputGain = null;
+      let voiceOutputSource = null;
+      let voiceOutputStream = null;
       let chatPanelOpen = false;
       let chatHasLoadedOnce = false;
       let chatUnreadCount = 0;
@@ -4675,6 +4794,106 @@
         voiceStatus.classList.toggle('is-error', kind === 'error');
       }
 
+      function unlockVoiceAudioOutput() {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return Promise.resolve(false);
+        try {
+          if (!voiceOutputContext || voiceOutputContext.state === 'closed') {
+            voiceOutputContext = new AudioContextClass({ latencyHint: 'interactive' });
+            voiceOutputGain = voiceOutputContext.createGain();
+            voiceOutputGain.gain.value = voiceSpeakerEnabledUI ? 1 : 0;
+            voiceOutputGain.connect(voiceOutputContext.destination);
+            voiceOutputContext.onstatechange = () => {
+              if (!remoteAudio || !remoteAudio.srcObject) return;
+              if (voiceOutputContext.state !== 'running') disconnectRemoteVoiceOutput();
+              playRemoteVoiceAudio(true);
+            };
+          }
+          if (voiceOutputContext.state === 'suspended') return voiceOutputContext.resume().then(() => true).catch(() => false);
+          return Promise.resolve(true);
+        } catch (error) {
+          console.warn('[Kota Blok Voice] AudioContext tidak tersedia:', error);
+          return Promise.resolve(false);
+        }
+      }
+
+      function connectRemoteVoiceOutput(stream) {
+        if (!stream) return false;
+        if (!voiceOutputContext || voiceOutputContext.state === 'closed' || !voiceOutputGain) return false;
+        // If the browser still considers the audio context suspended, keep the
+        // HTMLAudio fallback active until a user gesture resumes the context.
+        if (voiceOutputContext.state !== 'running') return false;
+        try {
+          if (voiceOutputStream === stream && voiceOutputSource) return true;
+          if (voiceOutputSource) {
+            try { voiceOutputSource.disconnect(); } catch (_) {}
+            voiceOutputSource = null;
+          }
+          voiceOutputSource = voiceOutputContext.createMediaStreamSource(stream);
+          voiceOutputStream = stream;
+          voiceOutputSource.connect(voiceOutputGain);
+          voiceOutputGain.gain.setTargetAtTime(voiceSpeakerEnabledUI ? 1 : 0, voiceOutputContext.currentTime, 0.04);
+          if (remoteAudio) remoteAudio.muted = true; // avoid playing the same stream twice
+          if (voiceOutputContext.state === 'suspended') voiceOutputContext.resume().catch(() => {});
+          return true;
+        } catch (error) {
+          console.warn('[Kota Blok Voice] Jalur audio WebAudio gagal; memakai audio element:', error);
+          return false;
+        }
+      }
+
+      function disconnectRemoteVoiceOutput() {
+        if (voiceOutputSource) {
+          try { voiceOutputSource.disconnect(); } catch (_) {}
+        }
+        voiceOutputSource = null;
+        voiceOutputStream = null;
+        if (voiceOutputGain && voiceOutputContext && voiceOutputContext.state !== 'closed') {
+          try { voiceOutputGain.gain.setTargetAtTime(0, voiceOutputContext.currentTime, 0.02); } catch (_) {}
+        }
+      }
+
+      function setRemoteVoiceOutputEnabled(enabled) {
+        voiceSpeakerEnabledUI = !!enabled;
+        if (voiceOutputGain && voiceOutputContext && voiceOutputContext.state !== 'closed') {
+          try { voiceOutputGain.gain.setTargetAtTime(voiceSpeakerEnabledUI ? 1 : 0, voiceOutputContext.currentTime, 0.03); } catch (_) {}
+        }
+        if (remoteAudio) remoteAudio.muted = !!(voiceOutputSource || !voiceSpeakerEnabledUI);
+      }
+
+      function playRemoteVoiceAudio(showHint) {
+        if (!remoteAudio || !remoteAudio.srcObject || !voiceSpeakerEnabledUI) return;
+        if (connectRemoteVoiceOutput(remoteAudio.srcObject)) return;
+        remoteAudio.autoplay = true;
+        remoteAudio.playsInline = true;
+        remoteAudio.volume = 1;
+        remoteAudio.muted = false;
+        let playResult;
+        try { playResult = remoteAudio.play(); }
+        catch (error) {
+          if (showHint) setVoiceStatus('Browser memblokir audio otomatis. Tekan tombol Speaker untuk mengizinkan suara.', 'error');
+          return;
+        }
+        if (playResult && typeof playResult.catch === 'function') {
+          playResult.catch(() => {
+            if (showHint) setVoiceStatus('Browser menahan suara otomatis. Tekan tombol Speaker sekali lagi untuk mengaktifkan audio teman.', 'error');
+          });
+        }
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && onlineClient?.voiceEnabled)onlineClient.resumeSpeakers();
+        if (!document.hidden && remoteAudio && remoteAudio.srcObject && voiceSpeakerEnabledUI) playRemoteVoiceAudio(true);
+      });
+      document.addEventListener('pointerdown',()=>{if(onlineClient?.voiceEnabled)onlineClient.resumeSpeakers()});
+      if (remoteAudio) {
+        remoteAudio.autoplay = true;
+        remoteAudio.playsInline = true;
+        remoteAudio.volume = 1;
+        remoteAudio.addEventListener('loadedmetadata', () => playRemoteVoiceAudio(false));
+        remoteAudio.addEventListener('canplay', () => playRemoteVoiceAudio(false));
+      }
+
       function updateVoiceControls(state) {
         const connected = !!(onlineClient && onlineClient.connected);
         const enabled = !!(state && state.enabled);
@@ -4687,7 +4906,7 @@
         voiceStartButton.textContent = enabled ? '🎙️ Mikrofon Aktif' : '🎙️ Aktifkan Suara';
         voiceMuteButton.textContent = voiceMutedUI ? '🎤 Aktifkan Mikrofon' : '🔇 Mute Mikrofon';
         voiceSpeakerButton.textContent = voiceSpeakerEnabledUI ? '🔊 Speaker Aktif' : '🔕 Speaker Mati';
-        if (remoteAudio) remoteAudio.muted = !voiceSpeakerEnabledUI;
+        if (remoteAudio) remoteAudio.muted = !!(voiceOutputSource || !voiceSpeakerEnabledUI);
         if (state && state.message) setVoiceStatus(state.message, '');
         if (!connected) setVoiceStatus('Gabung ke ruang online untuk menggunakan chat suara.');
       }
@@ -4700,6 +4919,7 @@
         voiceStartButton.textContent = '🎙️ Aktifkan Suara';
         voiceMutedUI = false;
         voiceSpeakerEnabledUI = true;
+        disconnectRemoteVoiceOutput();
         if (remoteAudio) {
           remoteAudio.pause();
           remoteAudio.srcObject = null;
@@ -4713,12 +4933,15 @@
           setVoiceStatus('Gabung ke ruang online terlebih dahulu.', 'error');
           return;
         }
+        // Resume audio output in the direct user gesture. Mobile browsers often
+        // block remote audio that arrives several seconds after microphone setup.
+        unlockVoiceAudioOutput();
         voiceStartButton.disabled = true;
         setVoiceStatus('Meminta izin mikrofon…');
         try {
           await onlineClient.enableVoice();
           updateVoiceControls({ enabled: true, muted: false, speakerEnabled: voiceSpeakerEnabledUI, message: 'Mikrofon aktif. Teman juga harus mengaktifkan suara.' });
-          if (remoteAudio) remoteAudio.play().catch(() => {});
+          playRemoteVoiceAudio(false);
         } catch (error) {
           setVoiceStatus(error && error.message ? error.message : 'Mikrofon tidak dapat diaktifkan.', 'error');
         } finally {
@@ -4819,10 +5042,20 @@
       });
       voiceSpeakerButton.addEventListener('click', () => {
         if (!onlineClient || !onlineClient.voiceEnabled) return;
+        // Resume/unlock output on a user gesture, then toggle the output gain.
+        if (voiceSpeakerEnabledUI && remoteAudio && remoteAudio.srcObject && ((!voiceOutputSource && remoteAudio.paused) || voiceOutputContext && voiceOutputContext.state === 'suspended')) {
+          unlockVoiceAudioOutput().then(() => {
+            if (!connectRemoteVoiceOutput(remoteAudio.srcObject)) playRemoteVoiceAudio(true);
+            setRemoteVoiceOutputEnabled(true);
+          });
+          setVoiceStatus('Mengaktifkan keluaran suara teman…');
+          return;
+        }
         voiceSpeakerEnabledUI = onlineClient.toggleVoiceSpeaker();
+        setRemoteVoiceOutputEnabled(voiceSpeakerEnabledUI);
         if (remoteAudio) {
-          remoteAudio.muted = !voiceSpeakerEnabledUI;
-          if (voiceSpeakerEnabledUI && remoteAudio.srcObject) remoteAudio.play().catch(() => setVoiceStatus('Browser belum memutar audio. Periksa izin suara pada perangkat.'));
+          remoteAudio.muted = !!(voiceOutputSource || !voiceSpeakerEnabledUI);
+          if (voiceSpeakerEnabledUI) playRemoteVoiceAudio(true);
         }
         voiceSpeakerButton.textContent = voiceSpeakerEnabledUI ? '🔊 Speaker Aktif' : '🔕 Speaker Mati';
         setVoiceStatus(voiceSpeakerEnabledUI ? 'Suara teman diaktifkan.' : 'Suara teman dibisukan.');
@@ -4885,25 +5118,51 @@
           if (!remoteAudio) return;
           if (detail && detail.stream) {
             remoteAudio.srcObject = detail.stream;
-            remoteAudio.muted = !voiceSpeakerEnabledUI;
-            remoteAudio.play().catch(() => setVoiceStatus('Suara masuk tersedia. Ketuk Speaker Aktif bila belum terdengar.'));
+            if (!connectRemoteVoiceOutput(detail.stream)) {
+              remoteAudio.muted = !voiceSpeakerEnabledUI;
+              playRemoteVoiceAudio(true);
+            }
           } else {
+            disconnectRemoteVoiceOutput();
             remoteAudio.pause();
             remoteAudio.srcObject = null;
+            remoteAudio.muted = false;
           }
         });
         client.on('voice:speaker', detail => {
           voiceSpeakerEnabledUI = !!(detail && detail.enabled);
-          if (remoteAudio) remoteAudio.muted = !voiceSpeakerEnabledUI;
+          setRemoteVoiceOutputEnabled(voiceSpeakerEnabledUI);
+          if (remoteAudio) {
+            remoteAudio.muted = !!(voiceOutputSource || !voiceSpeakerEnabledUI);
+            if (voiceSpeakerEnabledUI) playRemoteVoiceAudio(false);
+          }
         });
         client.on('voice:error', detail => setVoiceStatus(detail.message || 'Koneksi suara bermasalah.', 'error'));
+        client.on('voice:diagnostic', detail => {
+          if (detail && detail.message && /mulai diterima|connection|gathering/i.test(detail.message)) {
+            console.info('[Kota Blok Voice]', detail.message);
+          }
+        });
         client.on('chat:error', detail => { const message = detail.message || 'Chat tidak dapat dimuat. Periksa Rules Firebase.'; setChatStatus(message, 'error'); setOnlineStatus(message, 'error'); });
-        client.on('connected', detail => { if (detail && detail.reconnected) { onlineConnected.hidden = false; setChatAvailability(true); setOnlineStatus('Koneksi pulih. Kamu kembali ke ruang ' + cleanRoom + '.', 'success'); updateVoiceControls({ enabled: !!client.voiceEnabled, muted: !!client.voiceMuted, speakerEnabled: client.voiceSpeakerEnabled, message: 'Koneksi pulih. Periksa status chat suara.' }); } });
+        client.on('connected', detail => { if (detail && detail.reconnected) {
+          savePlacedObjects();
+          window.dispatchEvent(new Event('kb:room-resumed'));
+          onlineConnected.hidden = false; setChatAvailability(true); setOnlineStatus('Koneksi pulih. Kamu kembali ke ruang ' + cleanRoom + '.', 'success'); updateVoiceControls({ enabled: !!client.voiceEnabled, muted: !!client.voiceMuted, speakerEnabled: client.voiceSpeakerEnabled, message: 'Koneksi pulih. Tekan Aktifkan Suara untuk menyalakan mikrofon kembali.' }); } });
         client.on('error', detail => setOnlineStatus(detail.message || 'Koneksi multiplayer bermasalah.', 'error'));
         client.on('connection:lost', () => { setOnlineStatus('Koneksi internet terputus. Mencoba menyambung kembali…', 'error'); setChatStatus('Koneksi terputus. Chat akan aktif kembali setelah tersambung.', 'error'); chatSendButton.disabled = true; resetVoiceControls('Koneksi terputus. Suara akan perlu disambungkan ulang.', 'error'); });
         client.on('disconnected', () => {
           if (onlineClient === client) {
             onlineClient = null;
+            window.dispatchEvent(new Event('kb:stage2-room-disconnected'));
+            window.KotaBlokStage2Bridge = null;
+            buildState.placed = buildState.placed.filter(item => {
+              if (item._remoteOwner && item.mesh) scene.remove(item.mesh);
+              return !item._remoteOwner;
+            });
+            remoteBuildOwners.clear();
+            updateBuildCountUI();
+            ringRaceUnsubs.forEach(off=>{try{off()}catch(_){}});ringRaceUnsubs=[];ringRaceRemoteProgress={};ringRaceScheduledSession='';
+            renderRingRaceRival();
             document.getElementById('kb-online-badge').hidden = true;
             setChatAvailability(false);
             resetVoiceControls('Koneksi ruang terputus.');
@@ -4912,12 +5171,86 @@
         });
         try {
           await client.connect();
+          // Bridge aman untuk modul aktivitas Tahap 2. Data tetap berada pada
+          // node milik UID masing-masing melalui publishFeature/watchFeature.
+          const stage2Bridge = {
+            get playerId() { return client.playerId; },
+            get playerName() { return client.playerName; },
+            get slot() { return client.memberSlot; },
+            now: () => Date.now() + client.serverOffset,
+            get connected() { return !!client.connected; },
+            publishFeature: (feature, data) => client.publishFeature(feature, data),
+            watchFeature: (feature, callback) => client.watchFeature(feature, callback),
+            loadPlayerProfile: () => client.loadPlayerProfile(),
+            savePlayerProfile: (profile) => client.savePlayerProfile(profile)
+          };
+          window.KotaBlokStage2Bridge = stage2Bridge;
+          window.dispatchEvent(new CustomEvent('kb:stage2-room-connected', { detail: { bridge: stage2Bridge } }));
+          attachRingRaceMultiplayer(client);
+          // Studio Blok: setiap pemain menerbitkan bangunannya sendiri agar
+          // perubahan empat pemain tidak saling menimpa.
+          if (typeof client.watchFeature === 'function') {
+            client.watchFeature('buildings', records => {
+              const activeOwners = new Set();
+              Object.entries(records || {}).forEach(([ownerId, packet]) => {
+                if (ownerId === client.playerId) return;
+                activeOwners.add(ownerId);
+                const incoming = packet && Array.isArray(packet.data) ? packet.data.slice(0, MAX_PLACED) : [];
+                const previous = remoteBuildOwners.get(ownerId) || [];
+                const stamp = JSON.stringify(incoming);
+                if (previous.stamp === stamp) return;
+                const unused = new Set(previous);
+                const reusable = new Map(previous.map(b=>[b.remoteKey,b]));
+                const next = [];
+                incoming.forEach(item => {
+                  if (!item || typeof item.t !== 'string') return;
+                  const values = [item.x, item.y, item.z, item.r || 0].map(Number);
+                  if (!values.every(Number.isFinite) || values.some(v => Math.abs(v) > 100)) return;
+                  const remoteKey = JSON.stringify([item.t,...values,item.c]);
+                  const existing = reusable.get(remoteKey);
+                  if (existing && unused.delete(existing)) { next.push(existing); return; }
+                  const before = buildState.placed.length;
+                  placeSelectedObject({
+                    t: item.t, x: values[0], y: values[1], z: values[2],
+                    r: values[3], c: typeof item.c === 'string' ? item.c : '#60a5fa'
+                  });
+                  if (buildState.placed.length > before) {
+                    const placed = buildState.placed[buildState.placed.length - 1];
+                    placed._remoteOwner = ownerId;
+                    placed.remoteKey = remoteKey;
+                    next.push(placed);
+                  }
+                });
+                unused.forEach(entry => {
+                  const idx = buildState.placed.indexOf(entry);
+                  if (idx >= 0) buildState.placed.splice(idx, 1);
+                  if (entry.mesh) scene.remove(entry.mesh);
+                });
+                next.stamp = stamp;
+                renderer.shadowMap.needsUpdate=true;
+                remoteBuildOwners.set(ownerId, next);
+              });
+              Array.from(remoteBuildOwners.keys()).forEach(ownerId => {
+                if (activeOwners.has(ownerId)) return;
+                (remoteBuildOwners.get(ownerId) || []).forEach(entry => {
+                  const idx = buildState.placed.indexOf(entry);
+                  if (idx >= 0) buildState.placed.splice(idx, 1);
+                  if (entry.mesh) scene.remove(entry.mesh);
+                });
+                remoteBuildOwners.delete(ownerId);
+              });
+              updateBuildCountUI();
+            });
+            client.publishFeature('buildings', buildState.placed
+              .filter(item => !item._remoteOwner)
+              .map(item => ({ t: item.id, x: item.x, y: item.y, z: item.z, r: item.rotY, c: item.color })));
+          }
           onlineRoomInput.value = cleanRoom;
           document.getElementById('kb-online-room-name').textContent = cleanRoom;
           onlineConnected.hidden = false;
           setChatAvailability(true);
-          setOnlineStatus('Terhubung! Ruang ini maksimal 2 pemain. Bagikan kode ruang kepada satu teman.', 'success');
-          updateVoiceControls({ enabled: false, muted: false, speakerEnabled: true, message: 'Mikrofon mati. Kedua pemain dapat mengaktifkannya sendiri.' });
+          setOnlineStatus('Kamu pemain '+client.memberSlot.slice(-1)+' dari maksimal 4. Pemain 1 memulai aktivitas.', 'success');
+          updateVoiceControls({ enabled: false, muted: false, speakerEnabled: true, message: 'Mikrofon mati. Semua pemain dapat mengaktifkannya sendiri.' });
           if (gameState.started) publishOnlineState(true);
         } catch (error) {
           console.error('[Kota Blok] Multiplayer connection failed:', error);
@@ -4987,10 +5320,15 @@
         }
       });
       document.getElementById('btn-time').addEventListener('click', () => {
-        applyTimeOfDay(timeOfDay + 1);
+        const nextMode = (timeOfDay + 1) % 4;
+        if (typeof window.KotaBlokSetSharedWeather === 'function') {
+          window.KotaBlokSetSharedWeather(nextMode).then(ok => {
+            if (!ok && onlineClient && onlineClient.connected) showToast('Perubahan belum tersinkron. Periksa koneksi ruang.');
+          }).catch(error => showToast('Tidak dapat mengubah suasana: ' + (error.message || 'koneksi bermasalah')));
+        } else applyTimeOfDay(nextMode);
         SFX.cycleTime();
         const names = ['Siang cerah ☀️', 'Senja keemasan 🌅', 'Malam berbintang 🌙', 'Hujan sore 🌧️'];
-        showToast(`Suasana diubah ke ${names[timeOfDay]}`);
+        showToast(`Suasana diubah ke ${names[nextMode]}${onlineClient && onlineClient.connected ? ' untuk seluruh ruang' : ''}`);
       });
 
       document.getElementById('btn-quiz-close').addEventListener('click', () => {
@@ -5072,6 +5410,15 @@
     // =========================================================================
     // 10. LOOP ANIMASI UTAMA & START AMAN (ANTI BENTROK BLOGGER)
     // =========================================================================
+    window.CityEngine={
+      quietControls,
+      get scene(){return scene},get camera(){return camera},get hero(){return player},
+      get ready(){return gameState.started&&!race.active&&!buildState.active&&!isAnyModalOpen()},
+      get client(){return onlineClient}, get yaw(){return cameraYaw},set yaw(v){cameraYaw=v},
+      remotePlayers,keys,joystickInput,createToyCar,showToast,roomNow,
+      restore(){motion.set(0,0);dashTimer=0;playerVelocityY=0;camReset=true;isGrounded=true;clock.getDelta()},
+      celebrate(){SFX.win();spawnScreenConfetti(36)}
+    };
     function animate() {
       requestAnimationFrame(animate);
       if(!gameState.started || document.hidden) {clock.getDelta();return;}
@@ -5090,15 +5437,16 @@
       const elapsed = clock.elapsedTime;
 
       tickRace(rawDT);
-      updatePlayer(dt);
+      if(window.CityPlay?.active)window.CityPlay.tick(dt);
+      else updatePlayer(dt);
       updateRemoteAvatars(dt);
       publishOnlineState(false);
       updateBuildGhost();
-      updateWorldObjects(dt, elapsed);
+      if(!window.CityPlay?.active)updateWorldObjects(dt, elapsed);
       updateParticles3D(dt);
       updateShockwaves(dt);
       updateFireworks(dt);
-      updateCamera(dt);
+      if(!window.CityPlay?.active)updateCamera(dt);
       if(!race.active&&elapsed>nextMap){drawMiniMap();nextMap=elapsed+.085}
       renderer.render(scene, camera);
     }

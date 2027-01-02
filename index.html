@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#87CEEB" />
   <title>Petualangan Kota Blok — Literasi &amp; Numerasi Kelas 3-4 SD</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=6.1" />
   <!-- Firebase Realtime Database untuk multiplayer online -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
@@ -13,8 +13,11 @@
   <script src="firebase-config.js" defer></script>
   <script src="rtc-config.js" defer></script>
   <script src="admin.js" defer></script>
-  <script src="multiplayer.js" defer></script>
-  <script src="game.js" defer></script>
+  <script src="multiplayer.js?v=6.1" defer></script>
+  <script src="game.js?v=6.1" defer></script>
+  <script src="stage2.js?v=6.1" defer></script>
+  <script src="stage3.js?v=6.1" defer></script>
+  <script src="stage4.js?v=6.1" defer></script>
 </head>
 <body style="margin:0;padding:0;">
   <div id="kb-app-root" class="kb-standalone kb-prestart">
@@ -33,6 +36,8 @@
     <div class="kb-actions-wrap">
       <div id="hud-top-actions">
         <button type="button" id="kb-race" title="Balap Cincin [G]" aria-label="Balap Cincin"><svg class="kb-icon kb-i-race" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 22V3h16v12H4"/><path stroke="none" fill="currentColor" d="M4 3h5.33v6H4zM9.33 9h5.34v6H9.33zm5.34-6H20v6h-5.33z"/></svg><span>Balap</span></button>
+        <button type="button" id="kb-stage2-open" title="Aktivitas Multiplayer" aria-label="Aktivitas Multiplayer">🎮<span>Aktivitas</span></button>
+        <button type="button" id="kb-stage3-open" title="Toko dan Koleksi" aria-label="Toko dan Koleksi">🛍️<span>Toko</span></button>
         <button type="button" id="btn-build-toggle" title="Studio Blok [B]" aria-label="Bangun"><svg class="kb-icon kb-i-build" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m12 3 9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7.5 5.5l9 5"/></svg><span>Bangun</span></button>
         <button type="button" id="btn-map" title="Peta kota [M]" aria-label="Peta kota"><svg class="kb-icon kb-i-map" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m2 5 7-2 6 3 7-2v15l-7 2-6-3-7 2zM9 3v15m6-12v15"/></svg><span>Peta</span></button>
         <button type="button" id="btn-time" title="Ganti waktu [T]" aria-label="Ganti waktu"><i id="time-icon">☀️</i><span id="time-label">Siang</span></button>
@@ -44,7 +49,7 @@
       <button id="minimap-wrap" type="button" title="Peta kota"><canvas id="minimap-canvas" width="180" height="180"></canvas></button>
     </div>
   </div>
-  <div id="kb-track"><span id="kb-lap"></span><strong id="kb-clock"></strong><button type="button" id="kb-cancel" aria-label="Keluar dari balapan"><svg class="kb-icon kb-i-close" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <div id="kb-track"><span id="kb-lap"></span><span id="kb-rival-lap" aria-live="polite"></span><strong id="kb-clock"></strong><button type="button" id="kb-cancel" aria-label="Keluar dari balapan"><svg class="kb-icon kb-i-close" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
   <div id="kb-count" class="hidden"></div>
   <div id="kb-tips"><kbd>W A S D</kbd> Gerak <kbd>Spasi</kbd> Lompat <kbd>Shift</kbd> Turbo <kbd>E</kbd> Bicara</div>
   <div id="modal-race" class="absolute inset-0 z-40 bg-slate-900/65 backdrop-blur-sm hidden items-center justify-center p-3">
@@ -304,9 +309,9 @@
         <div class="kb-online-roomline"><span>Ruang aktif</span><strong id="kb-online-room-name">—</strong><button type="button" id="kb-online-copy">Salin tautan</button><button type="button" id="kb-online-chat-open">💬 Buka Chat</button></div>
         <div class="kb-online-roster-title">Pemain di ruang ini <b id="kb-online-roster-count">0</b></div>
         <div id="kb-online-roster" class="kb-online-roster"><span>Menunggu pemain lain…</span></div>
-        <p class="kb-online-hint">Ruang ini maksimal <b>2 pemain</b>. Tutup panel, pilih karakter, lalu tekan <b>Mulai Bermain</b>. Bagikan tautan kepada satu teman.</p>
+        <p class="kb-online-hint">Ruang ini maksimal <b>4 pemain</b>. Tutup panel, pilih karakter, lalu tekan <b>Mulai Bermain</b>. Bagikan tautan kepada tiga teman.</p>
       </div>
-      <div class="kb-online-foot">Posisi, karakter, chat teks, dan chat suara disediakan untuk dua pemain. Mikrofon harus diaktifkan manual oleh masing-masing pemain. Misi, skor, serta bangunan tetap tersimpan masing-masing di perangkat.</div>
+      <div class="kb-online-foot">Posisi, karakter, chat teks, dan chat suara disediakan untuk empat pemain. Mikrofon harus diaktifkan manual oleh masing-masing pemain. Misi, skor, serta bangunan tetap tersimpan masing-masing di perangkat.</div>
     </div>
   </div>
 
@@ -335,7 +340,7 @@
         <button id="kb-voice-end" type="button" disabled>⏹ Akhiri Suara</button>
       </div>
       <audio id="kb-voice-remote" autoplay playsinline></audio>
-      <p class="kb-voice-note">Kedua pemain harus menekan Aktifkan Suara. Mikrofon tidak menyala otomatis.</p>
+      <p class="kb-voice-note">Setiap pemain perlu menekan Aktifkan Suara. Mikrofon tidak menyala otomatis.</p>
     </div>
     <div id="kb-chat-messages" class="kb-chat-messages" aria-live="polite" aria-relevant="additions text">
       <div class="kb-chat-empty">💬 Belum ada pesan. Sapa temanmu!</div>
