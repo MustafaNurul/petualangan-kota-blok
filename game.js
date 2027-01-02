@@ -1274,10 +1274,24 @@
       group.add(leftLegPivot, rightLegPivot, torso, leftArmPivot, rightArmPivot, headGroup);
       trimAvatar(group,headGroup,torso,leftLegPivot,rightLegPivot,opts);
       group.scale.setScalar(scale);linearize(group);
+      const hood=torso.getObjectByName('hood');
+      if(hood)hood.material=shirtPlainMat;
+      let appliedShirt=shirtColor,appliedPants=pantsColor;
 
       return {
         group,
         parts: { leftLegPivot, rightLegPivot, leftArmPivot, rightArmPivot, headGroup, torso },
+        dress({shirt,pants}){
+          if(shirt!==appliedShirt&&isFabric(shirt)){
+            shirtPlainMat.color.set(shirt).convertSRGBToLinear();
+            const old=shirtFrontMat.map;
+            shirtFrontMat.map=CodeTex.makeShirtTexture(shirt,opts.patch||'star');
+            old.dispose();appliedShirt=shirt;
+          }
+          if(pants!==appliedPants&&isFabric(pants)){
+            pantsMat.color.set(pants).convertSRGBToLinear();appliedPants=pants;
+          }
+        },
         setExpression(expr) {
           if (faceTextures[expr]) {
             faceMat.map = faceTextures[expr];
@@ -1469,6 +1483,7 @@
           remote.target.set(x, y, z);
           remote.targetRotation = rotationY;
         }
+        dressFriend(id,remote);
       });
       Array.from(remotePlayers.keys()).forEach(id => { if (!activeIds.has(id)) removeRemotePlayer(id); });
       updateOnlineRoster(records || {});
@@ -1698,6 +1713,7 @@
     }
 
     function isAnyModalOpen() {
+      if(!$('outfit-modal').hidden)return true;
       return ['modal-start', 'modal-quiz', 'modal-map', 'modal-help', 'modal-win', 'modal-race'].some(id => {
         return !document.getElementById(id).classList.contains('hidden');
       });
@@ -1812,7 +1828,7 @@
           piece(torso,side*.263,.085,.19,.074,.51,.052,'#87502e',.018);
           piece(torso,side*.263,.005,.22,.096,.078,.024,'#ffbd4d',.01);
         }
-        piece(torso,0,.25,-.15,.71,.20,.40,opts.shirt,.085);
+        piece(torso,0,.25,-.15,.71,.20,.40,opts.shirt,.085).name='hood';
         piece(torso,0,0,-.27,.58,.65,.30,'#74371c',.052);
         piece(torso,0,.006,-.30,.54,.60,.30,pink?'#bb6033':'#bd6026',.047);
         piece(torso,0,.125,-.43,.56,.245,.106,'#e58c39',.033);
@@ -2274,7 +2290,14 @@
       applyTimeOfDay(0);
 
       // Listener Resize & ResizeObserver Responsif untuk segala perangkat & embed Blogger
-      window.addEventListener('resize', onWindowResize);
+      let resizeFrame=0;
+      const fitScreen=()=>{
+        if(resizeFrame)return;
+        resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;onWindowResize()});
+      };
+      window.addEventListener('resize',fitScreen);
+      window.visualViewport?.addEventListener('resize',fitScreen);
+      document.addEventListener('fullscreenchange',fitScreen);
       window.addEventListener('orientationchange', () => setTimeout(onWindowResize, 120));
       if (typeof ResizeObserver !== 'undefined') {
         const ro = new ResizeObserver(() => onWindowResize());
@@ -2381,6 +2404,108 @@
       return true;
     };
 
+    // Warna tersimpan per karakter. Hanya warna yang diterapkan dikirim ke ruang.
+    const outfitKey='kb-outfit-v1-';
+    const isFabric=v=>typeof v==='string' && /^#[a-f0-9]{6}$/i.test(v);
+    function outfit(id,source){
+      const look=CHARACTERS[id].look;
+      return {shirt:isFabric(source?.shirt)?source.shirt:look.shirt,pants:isFabric(source?.pants)?source.pants:look.pants};
+    }
+    const wardrobe={};
+    for(const id of Object.keys(CHARACTERS)){
+      let saved;
+      try{saved=JSON.parse(localStorage.getItem(outfitKey+id))}catch{}
+      wardrobe[id]=outfit(id,saved);
+    }
+    let roomClothes={};
+    function sendColors(){
+      if(!onlineClient?.connected)return;
+      const id=gameState.characterId;
+      onlineClient.publishFeature('outfit',{id,...wardrobe[id]});
+    }
+    function dressFriend(uid,remote){
+      const v=roomClothes[uid]?.data;
+      remote.avatar.dress(outfit(remote.characterId,v?.id===remote.characterId?v:null));
+    }
+    function setupWardrobe(){
+      const dialog=$('outfit-modal'),canvas=$('outfit-view'),ctx=canvas.getContext('2d');
+      const swatches=['#ff4764','#ff8b24','#ffd02e','#2abb61','#00a99d','#0ea5e9','#1d4ed8','#8041cb','#ec4899','#8c5136','#f8fafc','#192846'];
+      const names=['Merah','Jingga','Kuning','Hijau','Toska','Biru langit','Biru','Ungu','Merah muda','Cokelat','Putih','Hitam'];
+      const studio=new THREE.Scene(),lens=new THREE.OrthographicCamera(-1.65,1.65,1.65,-1.65,.1,20);
+      lens.position.set(0,1.42,6);lens.lookAt(0,1.14,0);
+      studio.background=new THREE.Color('#dff5ff').convertSRGBToLinear();
+      const sun=new THREE.DirectionalLight(0xffffff,.85);sun.position.set(3,6,5);
+      studio.add(sun,new THREE.HemisphereLight(0xfffaff,0xd1dcff,.96));
+      const disc=new THREE.Mesh(new THREE.CylinderGeometry(.97,1,.09,48),new THREE.MeshStandardMaterial({color:0x4489cd}));
+      disc.position.y=-.045;studio.add(disc);
+      const models={};
+      let id,draft,model,opener,queued=false;
+      function preview(){
+        if(queued)return;
+        queued=true;
+        requestAnimationFrame(()=>{
+          queued=false;
+          if(dialog.hidden||!model)return;
+          model.dress(draft);
+          const old=renderer.getViewport(new THREE.Vector4()),side=Math.min(old.z,old.w,420);
+          if(side<1)return;
+          try{
+            renderer.setViewport(0,0,side,side);
+            renderer.render(studio,lens);
+            const n=Math.floor(side*renderer.getPixelRatio());
+            ctx.drawImage(renderer.domElement,0,renderer.domElement.height-n,n,n,0,0,360,360);
+          }finally{
+            renderer.setViewport(old);
+            renderer.render(scene,camera);
+          }
+        });
+      }
+      function refresh(){
+        for(const key of ['shirt','pants']){
+          $('picker-'+key).value=draft[key];
+          for(const b of $(key+'-options').children)b.setAttribute('aria-pressed',String(b.dataset.color===draft[key]));
+        }
+        preview();
+      }
+      for(const key of ['shirt','pants']){
+        swatches.forEach((color,i)=>{
+          const b=document.createElement('button');
+          b.type='button';b.style.backgroundColor=color;b.dataset.color=color;
+          b.title=names[i];b.setAttribute('aria-label',(key==='shirt'?'Baju ':'Celana ')+names[i]);
+          b.onclick=()=>{draft[key]=color;refresh()};
+          $(key+'-options').append(b);
+        });
+        $('picker-'+key).oninput=e=>{draft[key]=e.target.value;refresh()};
+      }
+      function open(e){
+        if(race.active||window.CityPlay?.active)return;
+        quietControls();opener=e.currentTarget;id=gameState.characterId;
+        draft={...wardrobe[id]};
+        if(model)studio.remove(model.group);
+        model=models[id] ||= createBlockyAvatar(CHARACTERS[id].look);
+        model.group.rotation.y=-.26;studio.add(model.group);
+        $('outfit-name').textContent=CHARACTERS[id].name;
+        dialog.hidden=false;refresh();$('outfit-close').focus({preventScroll:true});
+      }
+      function close(){dialog.hidden=true;opener?.focus({preventScroll:true});clock.getDelta()}
+      $('outfit-close').onclick=close;
+      $('outfit-turn').onclick=()=>{model.group.rotation.y+=Math.PI;preview()};
+      $('outfit-default').onclick=()=>{draft=outfit(id);refresh()};
+      $('outfit-save').onclick=()=>{
+        wardrobe[id]=outfit(id,draft);
+        let saved=true;
+        try{localStorage.setItem(outfitKey+id,JSON.stringify(wardrobe[id]))}catch{saved=false}
+        player.dress(wardrobe[id]);sendColors();close();
+        if(gameState.started)showToast(saved?'Warna pakaian diterapkan!':'Warna berlaku selama sesi ini.');
+      };
+      $('outfit-start').onclick=$('outfit-city').onclick=open;
+      dialog.addEventListener('keydown',e=>{
+        if(e.key==='Escape'){e.preventDefault();close()}
+        e.stopPropagation();
+      });
+      dialog.addEventListener('click',e=>{if(e.target===dialog)close()});
+    }
+
     const heroCache={};
     function rebuildPlayerAvatar() {
       const prevPos = player ? player.group.position.clone() : new THREE.Vector3(0, 0, 6.2);
@@ -2390,6 +2515,7 @@
       }
       const ch = getPlayerChar();
       player = heroCache[ch.id] ||= createBlockyAvatar(ch.look);
+      player.dress(wardrobe[ch.id]);
       player.group.position.copy(prevPos);
       player.group.rotation.y = prevRotY;
       scene.add(player.group);
@@ -4291,6 +4417,7 @@
       });
     }
     function shortcut(e){
+      if(!$('outfit-modal').hidden)return false;
       if(e.target.closest?.('input,textarea,[contenteditable="true"]') || !$('kb-online-modal').classList.contains('hidden'))return false;
       if(window.CityPlay?.menuOpen || document.getElementById('kb-stage3-modal')?.hidden===false){
         if(e.code==='Escape')window.CityPlay?.closeMenu();
@@ -4415,7 +4542,7 @@
       openModal('modal-race');
     }
     function startRace(options){
-      if(window.CityPlay?.active)return;
+      if(window.CityPlay?.active || !$('outfit-modal').hidden)return;
       window.CityPlay?.closeMenu();
       options=options||{};
       if(!options.remote&&onlineClient&&onlineClient.connected){
@@ -4697,7 +4824,7 @@
       function selectChar(charId) {
         gameState.characterId = charId;
         SFX.select();
-        rebuildPlayerAvatar();
+        rebuildPlayerAvatar();sendColors();
 
         [pickAlvarezy, pickAmeera].forEach(b => b.setAttribute('aria-pressed',String(b.id === 'pick-'+charId)));
       }
@@ -4790,13 +4917,13 @@
         if (available) {
           chatToggle.hidden = chatPanelOpen;
           chatSendButton.disabled = false;
-          document.getElementById('kb-chat-room-label').textContent = '⧉ ' + (onlineClient ? onlineClient.getRoomCode() : 'online');
+          $('kb-code').textContent=onlineClient?.getRoomCode()||'';
           setChatStatus('Terhubung. Pesan terlihat oleh pemain di ruang ini.');
         } else {
           chatToggle.hidden = true;
           chatSendButton.disabled = true;
           closeChatPanel();
-          document.getElementById('kb-chat-room-label').textContent = 'Belum terhubung';
+          $('kb-code').textContent='';
           setChatStatus('Hubungkan ke ruang online untuk mulai mengobrol.');
         }
       }
@@ -5177,7 +5304,7 @@
         });
         client.on('chat:error', detail => { const message = detail.message || 'Chat tidak dapat dimuat. Periksa Rules Firebase.'; setChatStatus(message, 'error'); setOnlineStatus(message, 'error'); });
         client.on('connected', detail => { if (detail && detail.reconnected) {
-          roomUI.recovered();
+          roomUI.recovered();sendColors();
           savePlacedObjects();
           window.dispatchEvent(new Event('kb:room-resumed'));
           onlineConnected.hidden = false; setChatAvailability(true); setOnlineStatus('Koneksi pulih. Kamu kembali ke ruang ' + cleanRoom + '.', 'success'); updateVoiceControls({ enabled: !!client.voiceEnabled, muted: !!client.voiceMuted, speakerEnabled: client.voiceSpeakerEnabled, message: 'Koneksi pulih. Tekan Aktifkan Suara untuk menyalakan mikrofon kembali.' }); } });
@@ -5192,7 +5319,7 @@
               if (item._remoteOwner && item.mesh) scene.remove(item.mesh);
               return !item._remoteOwner;
             });
-            remoteBuildOwners.clear();
+            remoteBuildOwners.clear();roomClothes={};
             updateBuildCountUI();
             ringRaceUnsubs.forEach(off=>{try{off()}catch(_){}});ringRaceUnsubs=[];ringRaceRemoteProgress={};ringRaceScheduledSession='';
             renderRingRaceRival();
@@ -5220,6 +5347,12 @@
           window.KotaBlokStage2Bridge = stage2Bridge;
           window.dispatchEvent(new CustomEvent('kb:stage2-room-connected', { detail: { bridge: stage2Bridge } }));
           attachRingRaceMultiplayer(client);
+          client.watchFeature('outfit',records=>{
+            if(onlineClient!==client)return;
+            roomClothes=records;
+            remotePlayers.forEach((remote,id)=>dressFriend(id,remote));
+          });
+          sendColors();
           // Studio Blok: setiap pemain menerbitkan bangunannya sendiri agar
           // perubahan empat pemain tidak saling menimpa.
           if (typeof client.watchFeature === 'function') {
@@ -5424,6 +5557,11 @@
     function onWindowResize() {
       const container = document.getElementById('game-container');
       if (!container || !camera || !renderer) return;
+      const vv=window.visualViewport;
+      if(vv && vv.width>0 && vv.height>0 && Math.abs(vv.scale-1)<.02 && !appRoot.classList.contains('kb-embedded')){
+        appRoot.style.setProperty('--live-height',Math.round(vv.height)+'px');
+        appRoot.style.setProperty('--live-width',Math.round(vv.width)+'px');
+      }
       const w = Math.max(1, container.clientWidth || appRoot.clientWidth || window.innerWidth);
       const h = Math.max(1, container.clientHeight || appRoot.clientHeight || window.innerHeight);
 
@@ -5438,7 +5576,7 @@
       camera.fov = camera.aspect < 0.72 ? 72 : camera.aspect < 1.0 ? 64 : 56;
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75,Math.sqrt(pixelLimit/(appRoot.clientWidth*appRoot.clientHeight))));
-      renderer.setSize(w,h);renderer.domElement.dataset.redraw='1';
+      renderer.setSize(w,h,false);renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';renderer.domElement.dataset.redraw='1';
     }
 
     // =========================================================================
@@ -5508,6 +5646,7 @@
       }
       loadGame();
       setupControls();
+      setupWardrobe();
       wireExtras();
       updateHUD();
       animate();

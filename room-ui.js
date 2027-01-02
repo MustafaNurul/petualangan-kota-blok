@@ -7,7 +7,7 @@ const save=(key,value)=>{try{localStorage.setItem('kb6-'+key,JSON.stringify(valu
 const valid=s=>typeof s==='string'&&/^[A-Z0-9_-]{1,16}$/.test(s);
 const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
 function safeBox(width,height,obstacles,w,h,x,y){
- const margin=6;
+ const margin=9;
  let spaces=[[margin,margin,width-margin,height-margin]];
  for(const o of obstacles){
    const next=[];
@@ -54,7 +54,7 @@ window.setupBlockRoom=({root,openOnline,closeOnline,closeChatPanel,connect,roomF
    note.textContent=(ok?'Kode tersalin • ':'Kode ruang • ')+code;
    note.hidden=false;clearTimeout(timeout);timeout=setTimeout(()=>note.hidden=true,2600);
  }
- for(const id of ['kb-copy-code','kb-dock-room','kb-chat-room-label'])$(id).onclick=copy;
+ $('kb-chat-room-label').onclick=copy;
  $('kb-room-tools').onclick=()=>{closeChatPanel();quietControls();openOnline()};
  const header=panel.querySelector('header');
  function layout(node,point){
@@ -64,7 +64,7 @@ window.setupBlockRoom=({root,openOnline,closeOnline,closeChatPanel,connect,roomF
    const sx=W/bounds.width,sy=H/bounds.height;
    const blocks=['kb-action-pad','joystick-zone'].map($).map(el=>el.getBoundingClientRect()).filter(b=>b.width&&b.height)
      .map(b=>({l:(b.left-bounds.left)*sx-10,t:(b.top-bounds.top)*sy-10,r:(b.right-bounds.left)*sx+10,b:(b.bottom-bounds.top)*sy+10}));
-   const small=node!==panel,w=Math.min(W-12,small?190:Math.min(352,Math.max(272,W*.84))),h=Math.min(H-12,small?48:Math.min(520,Math.max(245,H*(W>H?.80:.65))));
+   const small=node!==panel,w=Math.min(W-12,small?(node===dock?40:190):Math.min(352,Math.max(272,W*.84))),h=Math.min(H-12,small?(node===dock?40:48):Math.min(520,Math.max(245,H*(W>H?.80:.65))));
    const saved=read(node.id+(W>H?'-wide':'-tall'));
    const pos=point||(Number.isFinite(saved?.x)&&Number.isFinite(saved?.y)?{x:saved.x*W,y:saved.y*H}:{x:12,y:small?H*.36:(H-h)/2});
    const box=safeBox(W,H,blocks,w,h,pos.x,pos.y);
@@ -128,7 +128,7 @@ window.setupBlockRoom=({root,openOnline,closeOnline,closeChatPanel,connect,roomF
      if(url.searchParams.has('room')){url.searchParams.set('room',code);history.replaceState(history.state,'',url)}
    }catch{}
    current=code;save('last',{code,name});setupReturn({code});back.hidden=true;
-   $('kb-code').textContent=code;$('kb-chat-room-label').textContent='⧉ '+code;
+   $('kb-code').textContent=code;
    refresh();
  }};
 };

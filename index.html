@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#87CEEB" />
   <title>Petualangan Kota Blok — Literasi &amp; Numerasi Kelas 3-4 SD</title>
-  <link rel="stylesheet" href="style.css?v=6.2" />
+  <link rel="stylesheet" href="style.css?v=6.3" />
   <!-- Firebase Realtime Database untuk multiplayer online -->
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
@@ -13,12 +13,12 @@
   <script src="firebase-config.js" defer></script>
   <script src="rtc-config.js" defer></script>
   <script src="admin.js" defer></script>
-  <script src="multiplayer.js?v=6.2" defer></script>
-  <script src="room-ui.js?v=6.2" defer></script>
-  <script src="game.js?v=6.2" defer></script>
-  <script src="stage2.js?v=6.2" defer></script>
-  <script src="stage3.js?v=6.2" defer></script>
-  <script src="stage4.js?v=6.2" defer></script>
+  <script src="multiplayer.js?v=6.3" defer></script>
+  <script src="room-ui.js?v=6.3" defer></script>
+  <script src="game.js?v=6.3" defer></script>
+  <script src="stage2.js?v=6.3" defer></script>
+  <script src="stage3.js?v=6.3" defer></script>
+  <script src="stage4.js?v=6.3" defer></script>
 </head>
 <body style="margin:0;padding:0;">
   <div id="kb-app-root" class="kb-standalone kb-prestart">
@@ -39,6 +39,7 @@
         <button type="button" id="kb-race" title="Balap Cincin [G]" aria-label="Balap Cincin"><svg class="kb-icon kb-i-race" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 22V3h16v12H4"/><path stroke="none" fill="currentColor" d="M4 3h5.33v6H4zM9.33 9h5.34v6H9.33zm5.34-6H20v6h-5.33z"/></svg><span>Balap</span></button>
         <button type="button" id="kb-stage2-open" title="Aktivitas Multiplayer" aria-label="Aktivitas Multiplayer">🎮<span>Aktivitas</span></button>
         <button type="button" id="kb-stage3-open" title="Toko dan Koleksi" aria-label="Toko dan Koleksi">🛍️<span>Toko</span></button>
+        <button type="button" id="outfit-city" title="Warna pakaian" aria-label="Warna pakaian">👕<span>Warna</span></button>
         <button type="button" id="btn-build-toggle" title="Studio Blok [B]" aria-label="Bangun"><svg class="kb-icon kb-i-build" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m12 3 9 5v9l-9 5-9-5V8zM3 8l9 5 9-5M12 13v9M7.5 5.5l9 5"/></svg><span>Bangun</span></button>
         <button type="button" id="btn-map" title="Peta kota [M]" aria-label="Peta kota"><svg class="kb-icon kb-i-map" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m2 5 7-2 6 3 7-2v15l-7 2-6-3-7 2zM9 3v15m6-12v15"/></svg><span>Peta</span></button>
         <button type="button" id="btn-time" title="Ganti waktu [T]" aria-label="Ganti waktu"><i id="time-icon">☀️</i><span id="time-label">Siang</span></button>
@@ -129,6 +130,7 @@
     <div class="kb-art"></div>
     <div class="kb-glints" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <div class="kb-menu-tools">
+      <button type="button" id="outfit-start" title="Warna pakaian" aria-label="Warna pakaian">👕</button>
       <button type="button" id="start-sound" title="Suara" aria-label="Suara" class="kb-audio"><svg class="kb-icon kb-i-sound" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path fill="currentColor" stroke-width="1.7" d="M3 9h3l5-4v14l-5-4H3z"/><path d="M15 9a5.1 5.1 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/></svg><svg class="kb-icon kb-i-silent" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path fill="currentColor" stroke-width="1.7" d="M3 9h3l5-4v14l-5-4H3z"/><path d="M15 9l6 6m0-6-6 6"/></svg></button>
       <button type="button" id="start-help" title="Cara bermain" aria-label="Cara bermain"><svg class="kb-icon kb-i-help" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9.4"/><path d="M9.3 9a2.75 2.75 0 0 1 5.4.7c0 2.3-2.7 2.4-2.7 4.1M12 17v.1"/></svg></button>
       <button type="button" id="kb-online-open" title="Main bersama teman secara online" aria-label="Multiplayer online"><svg class="kb-icon" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M2.8 19c.2-3.5 2.5-5.3 6.2-5.3 2.1 0 3.7.6 4.8 1.8M16.2 5.2a3.1 3.1 0 0 1 0 5.8M16.5 14c3.1.2 4.7 1.9 4.8 5M18.5 3.1v4.2M16.4 5.2h4.2"/></svg></button>
@@ -162,6 +164,24 @@
     <div id="kb-issue" class="hidden" role="alert"></div>
   </div>
 
+  <div id="outfit-modal" hidden role="dialog" aria-modal="true" aria-labelledby="outfit-title">
+    <section class="outfit-card">
+      <header><h2 id="outfit-title">Warna pakaian</h2><button type="button" id="outfit-close" aria-label="Batal">✕</button></header>
+      <div class="outfit-body">
+        <div class="outfit-preview">
+          <canvas id="outfit-view" width="360" height="360" aria-label="Pratinjau pakaian 3D"></canvas>
+          <b id="outfit-name"></b><button type="button" id="outfit-turn">↻ Putar</button>
+        </div>
+        <div class="outfit-options">
+          <label for="picker-shirt">Baju <input id="picker-shirt" type="color" title="Warna baju lainnya"></label>
+          <div id="shirt-options"></div>
+          <label for="picker-pants">Celana <input id="picker-pants" type="color" title="Warna celana lainnya"></label>
+          <div id="pants-options"></div>
+        </div>
+      </div>
+      <footer><button id="outfit-default" type="button">Warna awal</button><button id="outfit-save" type="button">Pakai warna</button></footer>
+    </section>
+  </div>
   <!-- MODAL 2: Kuis Literasi & Numerasi -->
   <div id="modal-quiz" class="absolute inset-0 z-40 bg-slate-900/70 backdrop-blur-sm hidden items-center justify-center p-2.5 sm:p-5">
     <div class="animate-pop bg-white rounded-3xl max-w-xl w-full max-h-[92%] overflow-y-auto p-4 sm:p-6 shadow-2xl border-4 border-amber-400">
@@ -308,7 +328,7 @@
       </div>
       <div id="kb-online-status" class="kb-online-status" role="status" aria-live="polite">Siapkan koneksi online untuk bermain bersama.</div>
       <div id="kb-online-connected" class="kb-online-connected" hidden>
-        <div class="kb-online-roomline"><span>Kode BLOK</span><strong id="kb-online-room-name">—</strong><button type="button" id="kb-copy-code">Salin kode</button><button type="button" id="kb-online-copy">Salin tautan</button><button type="button" id="kb-online-chat-open">💬 Buka Chat</button></div>
+        <div class="kb-online-roomline"><span>Kode BLOK</span><strong id="kb-online-room-name">—</strong><button type="button" id="kb-online-copy">Salin tautan</button><button type="button" id="kb-online-chat-open">💬 Buka Chat</button></div>
         <div class="kb-online-roster-title">Pemain di ruang ini <b id="kb-online-roster-count">0</b></div>
         <div id="kb-online-roster" class="kb-online-roster"><span>Menunggu pemain lain…</span></div>
         <p class="kb-online-hint">Ruang ini maksimal <b>4 pemain</b>. Tutup panel, pilih karakter, lalu tekan <b>Mulai Bermain</b>. Bagikan tautan kepada tiga teman.</p>
@@ -320,16 +340,15 @@
   <!-- CHAT REALTIME ANTAR PEMAIN DALAM RUANG YANG SAMA -->
   <button type="button" id="kb-room-retry" hidden>Hubungkan lagi</button>
   <div id="kb-dock" hidden>
-    <button id="kb-dock-room" type="button" title="Salin kode BLOK"><span>⧉ Salin kode</span><b id="kb-code"></b></button>
-  <button id="kb-chat-toggle" class="kb-chat-toggle" type="button" hidden aria-label="Buka chat pemain">
-    <span aria-hidden="true">💬</span><span>Chat</span><b id="kb-chat-unread" hidden>0</b>
+  <button id="kb-chat-toggle" class="kb-chat-toggle" type="button" hidden title="Buka chat • Seret untuk memindahkan" aria-label="Buka chat pemain">
+    <span aria-hidden="true">💬</span><b id="kb-chat-unread" hidden>0</b>
   </button>
   </div>
   <section id="kb-chat-panel" class="kb-chat-panel" role="dialog" aria-modal="false" aria-labelledby="kb-chat-title" hidden>
     <header class="kb-chat-header">
       <div class="kb-chat-heading">
         <strong id="kb-chat-title">⠿ Geser chat</strong>
-        <button type="button" id="kb-chat-room-label" title="Salin kode BLOK">Belum terhubung</button>
+        <button type="button" id="kb-chat-room-label" title="Salin kode BLOK"><span>⧉ Salin kode</span> <b id="kb-code"></b></button>
       </div>
       <button type="button" id="kb-room-tools" title="Lobi dan tautan" aria-label="Buka lobi">Ruang</button>
       <button id="kb-chat-close" type="button" class="kb-chat-close" aria-label="Tutup chat">✕</button>

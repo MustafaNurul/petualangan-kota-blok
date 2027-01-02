@@ -1148,10 +1148,6 @@ THE SOFTWARE.
 /* Kode BLOK dan chat terapung */
 #kb-app-root #kb-dock[hidden],#kb-room-note[hidden],#kb-return[hidden]{display:none!important}
 #kb-dock{position:absolute;z-index:105;display:flex;align-items:stretch;padding:3px;gap:3px;border-radius:16px;background:#102849f2;box-shadow:0 4px 14px #07172c40;border:1px solid #ffffffad;box-sizing:border-box}
-#kb-dock-room,#kb-chat-room-label{font-family:inherit;font-weight:900;color:#fff;border:0;background:none;cursor:pointer;text-align:left}
-#kb-dock-room{flex:1;min-width:0;padding:0 5px;line-height:1.2}
-#kb-dock-room span{display:block;font-size:10px;color:#82ecd8}
-#kb-code{display:block;font:800 12px monospace;overflow-wrap:anywhere}
 #kb-app-root #kb-chat-toggle{position:relative;inset:auto;cursor:grab;border:0;border-radius:12px;padding:5px 9px;gap:4px;box-shadow:none;font-size:12px}
 #kb-app-root #kb-chat-toggle b{position:absolute;right:-6px;top:-9px}
 #kb-app-root #kb-chat-panel{min-height:0;inset:auto;box-sizing:border-box;overscroll-behavior:contain;touch-action:pan-y;overflow-y:auto}
@@ -1170,3 +1166,118 @@ THE SOFTWARE.
 #kb-room-note{position:absolute;top:23%;left:50%;transform:translateX(-50%);z-index:220;pointer-events:none;padding:12px 15px;border-radius:16px;background:#0a3354;color:white;font-weight:900;font-size:13px;white-space:nowrap}
 #kb-app-root .kb-online-roomline{flex-wrap:wrap}
 #kb-room-retry:not([hidden]){position:absolute;z-index:105;background:#643914;color:#fff8e5;border:2px solid #ffd776;border-radius:14px;font-weight:900;cursor:pointer;box-sizing:border-box}
+
+/* 6.3 • Ukuran layar dinamis dan kontrol sentuh */
+#kb-app-root.kb-standalone,#kb-app-root.kb-fullscreen{
+ width:var(--live-width,100%)!important;height:var(--live-height,100vh)!important;
+}
+@supports (height:100dvh){
+ #kb-app-root.kb-standalone,#kb-app-root.kb-fullscreen{height:var(--live-height,100dvh)!important}
+}
+#kb-app-root.kb-embedded:not(.kb-fullscreen){height:clamp(260px,85dvh,920px);max-height:100dvh}
+#kb-app-root #hud-top{left:max(9px,env(safe-area-inset-left));right:max(9px,env(safe-area-inset-right));top:max(10px,env(safe-area-inset-top));gap:6px}
+#kb-app-root #kb-action-pad{right:max(12px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom))}
+#kb-app-root #joystick-zone{left:max(12px,env(safe-area-inset-left));bottom:max(12px,env(safe-area-inset-bottom))}
+#kb-app-root #hud-top-actions{flex-wrap:wrap;justify-content:flex-end;max-width:100%}
+#kb-app-root .kb-actions-wrap{min-width:0}
+#kb-app-root #hud-top-actions button{flex-shrink:0}
+#kb-app-root #kb-track{max-width:96%;flex-wrap:wrap;justify-content:center;white-space:normal;row-gap:3px}
+#kb-app-root #kb-rival-lap{max-width:100%;overflow-wrap:anywhere}
+#kb-app-root #city-hud{top:max(6px,env(safe-area-inset-top));overflow-wrap:anywhere}
+#kb-app-root #minimap-wrap{flex-shrink:0}
+#kb-app-root.city-playing #minimap-wrap{display:none!important}
+#kb-app-root #kb-dock{padding:0;border:0;background:none;box-shadow:none}
+#kb-app-root #kb-chat-toggle{width:100%;height:100%;padding:0;border:2px solid white;border-radius:50%;justify-content:center;background:linear-gradient(#36adff,#1159c8);box-shadow:0 3px 8px #12396759}
+#kb-app-root #kb-chat-toggle span:first-child{font-size:18px}
+#kb-app-root #kb-chat-toggle b{top:-5px;right:-6px;min-width:16px;height:16px;font-size:10px;padding:0 3px}
+#kb-app-root #kb-chat-room-label{color:#bdfff1;font-size:12px;line-height:1.4;display:flex;flex-wrap:wrap;gap:0 6px}
+#kb-app-root #kb-chat-room-label span{color:white;font-weight:800}
+#kb-app-root #kb-code{user-select:text;-webkit-user-select:text;font-family:monospace}
+#kb-app-root #kb-chat-panel{max-width:100%;max-height:100%}
+#kb-app-root .kb-chat-form input,#kb-app-root .kb-online-input{font-size:16px;user-select:text;-webkit-user-select:text}
+#kb-app-root #outfit-start,#kb-app-root #outfit-city{background:linear-gradient(#17bca4,#077578);color:white}
+#kb-app-root #outfit-modal[hidden]{display:none!important}
+#outfit-modal{position:absolute;inset:0;display:flex;z-index:210;overflow:auto;background:#071b3d99;backdrop-filter:blur(5px);padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));touch-action:pan-y}
+.outfit-card{margin:auto;width:min(590px,100%);border:3px solid white;background:#f6fbff;padding:clamp(10px,2.5cqw,20px);border-radius:24px;color:#122e51;box-shadow:0 7px #173a62}
+.outfit-card header,.outfit-card footer,.outfit-options label{display:flex;justify-content:space-between;align-items:center;gap:7px}
+#kb-app-root .outfit-card h2{font-size:clamp(18px,4cqw,25px);margin:0}
+.outfit-card button{background:#dcecf9;border:0;border-radius:12px;padding:8px 12px;color:#1a4973;font-weight:900;font-size:14px}
+.outfit-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:clamp(8px,2cqw,19px);margin:12px 0}
+.outfit-preview{background:#dff5ff;border-radius:18px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;overflow:hidden;padding-bottom:7px}
+#outfit-view{width:100%;max-width:230px;aspect-ratio:1;height:auto}
+#outfit-turn{background:white;color:#155785}
+.outfit-options{display:grid;gap:9px;align-content:center}
+.outfit-options label{font-weight:900;font-size:16px}
+.outfit-options input{border:1px solid #becfe5;border-radius:9px;padding:2px;width:53px;height:32px;background:white;cursor:pointer}
+.outfit-options div{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
+#kb-app-root .outfit-options button{aspect-ratio:1;padding:0;box-shadow:inset 0 0 0 1px #0002;border-radius:32%}
+#kb-app-root .outfit-options button[aria-pressed=true]{outline:3px solid #20375f;outline-offset:1px}
+.outfit-options button[aria-pressed=true]::after{content:'✓';color:white;text-shadow:0 1px 3px #000,0 0 3px #000;font-size:18px}
+#kb-app-root #outfit-save{flex:1;background:linear-gradient(#12ab8d,#08766e);color:white}
+.outfit-card footer button{min-height:41px}
+@container (max-width:1250px){
+ #kb-app-root #hud-top-actions button span{display:none}
+ #kb-app-root #hud-top-actions button,#kb-app-root #hud-top-actions button:has(span){width:clamp(35px,4.6cqw,45px);height:clamp(35px,4.6cqw,45px);padding:0;font-size:16px;min-height:0}
+ #kb-app-root #hud-top-actions{gap:5px}
+}
+@container (max-width:805px){
+ #kb-app-root #hud-player-card{display:none}
+ #kb-app-root #kb-guide{max-width:min(31cqw,180px);white-space:normal;text-align:left;font-size:12px}
+ #kb-app-root .kb-stats{font-size:13px}
+ #kb-app-root #kb-tips{display:none}
+}
+@container (max-width:625px){
+ #kb-app-root #hud-top-actions{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+ #kb-app-root #hud-top-actions button,#kb-app-root #hud-top-actions button:has(span){width:clamp(27px,9cqw,39px);height:clamp(29px,9cqw,39px);border-width:1.5px;font-size:14px;border-radius:11px}
+ #kb-app-root #hud-top-actions #btn-fullscreen{display:flex}
+ #kb-app-root .kb-stats{font-size:clamp(10px,2.9cqw,13px);padding:0 .42em;gap:.4em}
+ #kb-app-root #kb-guide{max-width:31cqw;left:0;top:38px;font-size:11px;overflow-wrap:anywhere}
+ #kb-app-root #minimap-wrap{margin-top:0}
+ #kb-app-root #kb-track{font-size:14px}
+ #kb-app-root.kb-racing #kb-guide{max-width:80cqw;top:85px}
+ #kb-app-root #hud-top>div:first-child{min-width:0}
+}
+@container (max-width:500px){
+ .outfit-body{grid-template-columns:1fr;gap:4px}
+ .outfit-preview{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr 1fr;padding:0 16px 0 0;gap:3px}
+ #outfit-view{max-width:min(158px,25cqh);justify-self:center;grid-row:1/3}
+ #outfit-name{align-self:end}
+ #outfit-turn{align-self:start}
+ .outfit-options{gap:6px}
+ .outfit-options div{grid-template-columns:repeat(6,minmax(0,39px));justify-content:space-between}
+ #kb-app-root #city-hud{font-size:12px;max-width:96%;padding-left:10px}
+}
+@container (max-height:470px){
+ #kb-app-root #minimap-wrap{display:none}
+ #kb-app-root #kb-tips{display:none}
+ #kb-app-root #hud-top{top:max(5px,env(safe-area-inset-top))}
+ #kb-app-root #hud-top-actions button,#kb-app-root #hud-top-actions button:has(span){height:31px;width:31px;font-size:14px}
+ #kb-app-root .kb-menu-tools{gap:5px}
+ .outfit-body{margin:5px 0}
+ .outfit-options{gap:4px}
+ .outfit-options div{grid-template-columns:repeat(6,minmax(0,30px));gap:6px}
+ .outfit-card{padding:9px}
+ #outfit-view{max-width:145px}
+ .outfit-card footer button{min-height:32px}
+ #kb-app-root #city-hud{font-size:12px}
+}
+@container (max-height:470px) and (min-width:501px){
+ .outfit-preview{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:1fr 1fr;padding:0 5px;gap:4px}
+ #outfit-view{grid-row:1/3}
+ #outfit-turn{align-self:start}
+ #outfit-name{align-self:end}
+}
+@container (max-width:340px){
+ #kb-app-root #hud-top-actions button,#kb-app-root #hud-top-actions button:has(span){width:26px;height:29px;font-size:13px}
+ #kb-app-root #joystick-zone{width:86px;height:86px}
+}
+#kb-app-root.kb-compact-w #hud-top-actions button{min-width:0;min-height:0}
+@container (max-width:340px){
+ #kb-app-root.kb-compact-w #hud-top-actions button{width:26px;height:29px}
+ #kb-app-root.kb-compact-w #hud-stats-row .kb-stats{padding:3px 5px;gap:3px}
+}
+@container (max-width:290px){
+ #kb-app-root #hud-top-actions{grid-template-columns:repeat(5,minmax(0,1fr))}
+ #kb-app-root #kb-action-pad{gap:3px}
+ #kb-app-root #joystick-zone{width:72px;height:72px}
+}
